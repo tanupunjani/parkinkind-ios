@@ -23,6 +23,78 @@ struct LocalReminderSchedule: Equatable {
     }
 }
 
+/// User-authored schedule data. The app stores what the person enters and does
+/// not calculate or recommend a dose or time.
+struct MedicationScheduleSlot: Codable, Equatable, Identifiable {
+    let id: UUID
+    let hour: Int
+    let minute: Int
+
+    init?(id: UUID = UUID(), hour: Int, minute: Int) {
+        guard (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        self.id = id
+        self.hour = hour
+        self.minute = minute
+    }
+
+    var time: LocalReminderSchedule? { LocalReminderSchedule(hour: hour, minute: minute) }
+    var sortValue: Int { hour * 60 + minute }
+}
+
+struct MedicationPlan: Codable, Equatable, Identifiable {
+    let id: UUID
+    var name: String
+    var prescribedDose: String
+    var scheduleSlots: [MedicationScheduleSlot]
+    /// Foundation weekday values: 1 is Sunday through 7 is Saturday.
+    var weekdays: Set<Int>
+    var isActive: Bool
+    let createdAt: Date
+
+    init(id: UUID = UUID(), name: String, prescribedDose: String,
+         scheduleSlots: [MedicationScheduleSlot], weekdays: Set<Int> = Set(1...7),
+         isActive: Bool = true, createdAt: Date = Date()) {
+        self.id = id
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.prescribedDose = prescribedDose.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.scheduleSlots = scheduleSlots.sorted { $0.sortValue < $1.sortValue }
+        self.weekdays = weekdays
+        self.isActive = isActive
+        self.createdAt = createdAt
+    }
+
+    var isValid: Bool {
+        !name.isEmpty && name.count <= 80 && !prescribedDose.isEmpty && prescribedDose.count <= 80 &&
+        (1...4).contains(scheduleSlots.count) &&
+        Set(scheduleSlots.map(\.id)).count == scheduleSlots.count &&
+        Set(scheduleSlots.map(\.sortValue)).count == scheduleSlots.count &&
+        !weekdays.isEmpty && weekdays.allSatisfy { (1...7).contains($0) }
+    }
+}
+
+enum MedicationDoseStatus: String, Codable, CaseIterable {
+    case taken
+    case skipped
+}
+
+struct MedicationDoseDetails: Codable, Equatable {
+    let planID: UUID
+    let slotID: UUID
+    let medicationName: String
+    let prescribedDose: String
+    var status: MedicationDoseStatus
+    let scheduledAt: Date
+    var intakeAt: Date?
+
+    var isValid: Bool {
+        !medicationName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        medicationName.count <= 80 &&
+        !prescribedDose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        prescribedDose.count <= 80 &&
+        (status == .taken ? intakeAt != nil : intakeAt == nil)
+    }
+}
+
 struct VoiceNoteAttachment: Codable, Equatable {
     enum SpokenLanguage: String, Codable, CaseIterable, Identifiable {
         case unspecified, english, gujarati, hindi, urdu, kutchi
@@ -83,9 +155,171 @@ enum VaultError: Error {
 
 // Platform-neutral record. External input remains pending until the person confirms it.
 struct Observation: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable, CaseIterable { case note, fall, nearFall, freezing, tremor, movement, otherSymptom }
+    enum Category: String, Codable, CaseIterable, Identifiable {
+        case movement, fallsBalance, medicationExperience, sleepEnergy, moodFeelings
+        case painDiscomfort, digestionBladder, speechSwallowing, memoryConcentration
+        case dailyActivity, custom
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .movement: return "Movement"
+            case .fallsBalance: return "Falls and balance"
+            case .medicationExperience: return "Medication experience"
+            case .sleepEnergy: return "Sleep and energy"
+            case .moodFeelings: return "Mood and feelings"
+            case .painDiscomfort: return "Pain and discomfort"
+            case .digestionBladder: return "Digestion and bladder"
+            case .speechSwallowing: return "Speech and swallowing"
+            case .memoryConcentration: return "Memory and concentration"
+            case .dailyActivity: return "Daily activity and rehabilitation"
+            case .custom: return "Custom observation"
+            }
+        }
+    }
+
+    enum Kind: String, Codable, CaseIterable {
+        case note, fall, nearFall, freezing, tremor, movement, otherSymptom
+        case stiffness, slowness, dyskinesia, dystonia, balanceDifficulty
+        case onState, offState, wearingOff, medicationNotSure, medication
+        case sleep, fatigue, energy, mood, pain, dizziness, digestion, bladder
+        case speech, drooling, swallowing, memory, concentration, exercise, rehabilitation, custom
+
+        var category: Category {
+            switch self {
+            case .tremor, .movement, .stiffness, .slowness, .dyskinesia, .dystonia:
+                return .movement
+            case .fall, .nearFall, .freezing, .balanceDifficulty:
+                return .fallsBalance
+            case .onState, .offState, .wearingOff, .medicationNotSure, .medication:
+                return .medicationExperience
+            case .sleep, .fatigue, .energy:
+                return .sleepEnergy
+            case .mood:
+                return .moodFeelings
+            case .pain, .dizziness:
+                return .painDiscomfort
+            case .digestion, .bladder:
+                return .digestionBladder
+            case .speech, .drooling, .swallowing:
+                return .speechSwallowing
+            case .memory, .concentration:
+                return .memoryConcentration
+            case .exercise, .rehabilitation:
+                return .dailyActivity
+            case .note, .otherSymptom, .custom:
+                return .custom
+            }
+        }
+    }
     enum Origin: String, Codable, CaseIterable { case manual, appleHealth, fictionalWatch }
     enum Confirmation: String, Codable { case pendingReview, userConfirmed }
+
+    enum Author: String, Codable, CaseIterable {
+        case unspecified
+        case patient
+        case caregiverAssisted
+
+        var label: String {
+            switch self {
+            case .unspecified: return "Author not recorded"
+            case .patient: return "Patient-entered"
+            case .caregiverAssisted: return "Caregiver-assisted"
+            }
+        }
+    }
+
+    enum SleepQuality: String, Codable, CaseIterable, Identifiable {
+        case veryPoor, poor, mixed, good, veryGood
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .veryPoor: return "Very poor"
+            case .poor: return "Poor"
+            case .mixed: return "Mixed"
+            case .good: return "Good"
+            case .veryGood: return "Very good"
+            }
+        }
+    }
+
+    enum SubjectiveLevel: String, Codable, CaseIterable, Identifiable {
+        case low, medium, high
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+    }
+
+    enum Mood: String, Codable, CaseIterable, Identifiable {
+        case calm, content, low, worried, frustrated, irritable, other
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .calm: return "Calm"
+            case .content: return "Content"
+            case .low: return "Low"
+            case .worried: return "Worried"
+            case .frustrated: return "Frustrated"
+            case .irritable: return "Irritable"
+            case .other: return "Other feeling"
+            }
+        }
+    }
+
+    struct Details: Codable, Equatable {
+        var author: Author
+        var customLabel: String?
+        var sleepDurationMinutes: Int?
+        var sleepQuality: SleepQuality?
+        var energyLevel: SubjectiveLevel?
+        var mood: Mood?
+        var context: String?
+        var personalImpact: String?
+        var medicationDose: MedicationDoseDetails?
+
+        init(author: Author = .patient, customLabel: String? = nil,
+             sleepDurationMinutes: Int? = nil, sleepQuality: SleepQuality? = nil,
+             energyLevel: SubjectiveLevel? = nil, mood: Mood? = nil,
+             context: String? = nil, personalImpact: String? = nil,
+             medicationDose: MedicationDoseDetails? = nil) {
+            self.author = author
+            self.customLabel = customLabel
+            self.sleepDurationMinutes = sleepDurationMinutes
+            self.sleepQuality = sleepQuality
+            self.energyLevel = energyLevel
+            self.mood = mood
+            self.context = context
+            self.personalImpact = personalImpact
+            self.medicationDose = medicationDose
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case author, customLabel, sleepDurationMinutes, sleepQuality, energyLevel
+            case mood, context, personalImpact, medicationDose
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            // Older diary records did not store authorship. Keep that unknown
+            // rather than retroactively attributing them to the patient.
+            author = try values.decodeIfPresent(Author.self, forKey: .author) ?? .unspecified
+            customLabel = try values.decodeIfPresent(String.self, forKey: .customLabel)
+            sleepDurationMinutes = try values.decodeIfPresent(Int.self, forKey: .sleepDurationMinutes)
+            sleepQuality = try values.decodeIfPresent(SleepQuality.self, forKey: .sleepQuality)
+            energyLevel = try values.decodeIfPresent(SubjectiveLevel.self, forKey: .energyLevel)
+            mood = try values.decodeIfPresent(Mood.self, forKey: .mood)
+            context = try values.decodeIfPresent(String.self, forKey: .context)
+            personalImpact = try values.decodeIfPresent(String.self, forKey: .personalImpact)
+            medicationDose = try values.decodeIfPresent(MedicationDoseDetails.self, forKey: .medicationDose)
+        }
+
+        var isValid: Bool {
+            (sleepDurationMinutes.map { (0...1_440).contains($0) } ?? true) &&
+            (customLabel.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 80 } ?? true) &&
+            (context.map { $0.count <= 2_000 } ?? true) &&
+            (personalImpact.map { $0.count <= 500 } ?? true) &&
+            (medicationDose?.isValid ?? true)
+        }
+    }
 
     let id: UUID
     let kind: Kind
@@ -99,12 +333,13 @@ struct Observation: Codable, Identifiable, Equatable {
     var previousWording: [String]
     var includeInAppointment: Bool
     var voiceNote: VoiceNoteAttachment?
+    var details: Details
 
     init(id: UUID, kind: Kind, originalText: String, savedText: String,
          occurredAt: Date, recordedAt: Date, origin: Origin,
          sourceRecordID: String?, confirmation: Confirmation,
          previousWording: [String], includeInAppointment: Bool = false,
-         voiceNote: VoiceNoteAttachment? = nil) {
+         voiceNote: VoiceNoteAttachment? = nil, details: Details = Details()) {
         self.id = id
         self.kind = kind
         self.originalText = originalText
@@ -117,11 +352,12 @@ struct Observation: Codable, Identifiable, Equatable {
         self.previousWording = previousWording
         self.includeInAppointment = includeInAppointment
         self.voiceNote = voiceNote
+        self.details = details
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, originalText, savedText, occurredAt, recordedAt
-        case origin, sourceRecordID, confirmation, previousWording, includeInAppointment, voiceNote
+        case origin, sourceRecordID, confirmation, previousWording, includeInAppointment, voiceNote, details
     }
 
     init(from decoder: Decoder) throws {
@@ -138,11 +374,18 @@ struct Observation: Codable, Identifiable, Equatable {
         previousWording = try values.decode([String].self, forKey: .previousWording)
         includeInAppointment = try values.decodeIfPresent(Bool.self, forKey: .includeInAppointment) ?? false
         voiceNote = try values.decodeIfPresent(VoiceNoteAttachment.self, forKey: .voiceNote)
+        details = try values.decodeIfPresent(Details.self, forKey: .details) ?? Details()
     }
 
     var hasValidVoiceNote: Bool {
         guard let voiceNote else { return true }
         return kind == .note && voiceNote.isValid
+    }
+
+    var hasValidDetails: Bool {
+        guard details.isValid else { return false }
+        if kind == .medication { return details.medicationDose?.isValid == true }
+        return details.medicationDose == nil
     }
 
     static func sourceKey(origin: Origin, recordID: String) -> String {
@@ -163,9 +406,17 @@ enum ObservationSearch {
                         kindLabel: String, sourceLabel: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return true }
-        let searchable = [observation.savedText, observation.originalText,
-                          observation.voiceNote?.spokenLanguage.label ?? ""] + observation.previousWording +
-            [kindLabel, sourceLabel]
+        let details = observation.details
+        let dose = details.medicationDose
+        let searchable = [
+            observation.savedText, observation.originalText,
+            observation.voiceNote?.spokenLanguage.label ?? "",
+            kindLabel, sourceLabel, details.author.label, details.customLabel ?? "",
+            details.context ?? "", details.personalImpact ?? "",
+            details.sleepQuality?.label ?? "", details.energyLevel?.label ?? "",
+            details.mood?.label ?? "", dose?.medicationName ?? "",
+            dose?.prescribedDose ?? "", dose?.status.rawValue ?? ""
+        ] + observation.previousWording
         return searchable.contains { $0.localizedCaseInsensitiveContains(needle) }
     }
 }
@@ -176,7 +427,7 @@ enum ObservationTimeLabels {
     /// source occurrence time and a later receipt time.
     static func primary(for observation: Observation, dateLabel: (Date) -> String) -> String {
         if observation.origin == .manual {
-            return "Recorded in PD Bridge: \(dateLabel(observation.recordedAt))"
+            return "Recorded in ParkinKind: \(dateLabel(observation.recordedAt))"
         }
         return "Occurred: \(dateLabel(observation.occurredAt))"
     }
@@ -185,7 +436,7 @@ enum ObservationTimeLabels {
                                   dateLabel: (Date) -> String) -> String? {
         guard observation.origin != .manual,
               observation.recordedAt != observation.occurredAt else { return nil }
-        return "Recorded in PD Bridge: \(dateLabel(observation.recordedAt))"
+        return "Recorded in ParkinKind: \(dateLabel(observation.recordedAt))"
     }
 
     static func primaryDisplay(for observation: Observation) -> String {
@@ -200,7 +451,7 @@ enum ObservationTimeLabels {
 /// The Appointment screen and print/export output use the same eligibility and
 /// ordering rules so displayed counts cannot drift from the generated report.
 enum AppointmentReport {
-    private static let kinds: [Observation.Kind] = [.fall, .nearFall, .freezing, .tremor, .movement, .otherSymptom, .note]
+    private static let kinds = Observation.Kind.allCases
 
     static func orderedEntries(from observations: [Observation]) -> [Observation] {
         observations.sorted { lhs, rhs in
@@ -213,6 +464,31 @@ enum AppointmentReport {
     static func selectedEntries(from observations: [Observation]) -> [Observation] {
         orderedEntries(from: observations.filter {
             $0.confirmation == .userConfirmed && $0.includeInAppointment
+        })
+    }
+
+    /// Applies appointment filters to the same confirmed, included entries
+    /// used by the report. Date ranges use the time the entry was saved here.
+    static func filteredEntries(from observations: [Observation],
+                                recordedIn range: DateInterval? = nil,
+                                category: Observation.Category? = nil) -> [Observation] {
+        selectedEntries(from: observations.filter { item in
+            let dateMatches = range.map { item.recordedAt >= $0.start && item.recordedAt < $0.end } ?? true
+            let categoryMatches = category.map { item.kind.category == $0 } ?? true
+            return dateMatches && categoryMatches
+        })
+    }
+
+    /// Confirmed records that remain saved in History but have not been
+    /// selected for this report. Filtering never changes their selection flag.
+    static func availableEntries(from observations: [Observation],
+                                 recordedIn range: DateInterval? = nil,
+                                 category: Observation.Category? = nil) -> [Observation] {
+        orderedEntries(from: observations.filter { item in
+            guard item.confirmation == .userConfirmed, !item.includeInAppointment else { return false }
+            let dateMatches = range.map { item.recordedAt >= $0.start && item.recordedAt < $0.end } ?? true
+            let categoryMatches = category.map { item.kind.category == $0 } ?? true
+            return dateMatches && categoryMatches
         })
     }
 
@@ -233,8 +509,28 @@ enum AppointmentReport {
         let lines = entries.map { item in
             var parts = [
                 "\(ObservationTimeLabels.primary(for: item, dateLabel: dateLabel)) · \(kindLabel(item.kind)) · \(sourceLabel(item.origin))",
+                "Recorded by: \(item.details.author.label)",
                 "Recorded wording: \(item.savedText)"
             ]
+            if let customLabel = item.details.customLabel, !customLabel.isEmpty {
+                parts.append("Custom observation label: \(customLabel)")
+            }
+            if let context = item.details.context, !context.isEmpty { parts.append("Context: \(context)") }
+            if let impact = item.details.personalImpact, !impact.isEmpty { parts.append("Personal impact: \(impact)") }
+            if let minutes = item.details.sleepDurationMinutes {
+                parts.append("Self-reported sleep duration: \(minutes / 60) h \(minutes % 60) min")
+            }
+            if let quality = item.details.sleepQuality { parts.append("Self-reported sleep quality: \(quality.label)") }
+            if let energy = item.details.energyLevel { parts.append("Self-reported energy: \(energy.label)") }
+            if let mood = item.details.mood { parts.append("Self-reported mood: \(mood.label)") }
+            if let dose = item.details.medicationDose {
+                parts.append("Medication: \(dose.medicationName) · prescribed dose as entered: \(dose.prescribedDose)")
+                parts.append("Schedule time: \(dateLabel(dose.scheduledAt)) · status: \(dose.status.rawValue)")
+                if let intakeAt = dose.intakeAt { parts.append("User-recorded intake time: \(dateLabel(intakeAt))") }
+                if dose.status == .taken {
+                    parts.append("This is a user-entered record and does not verify ingestion.")
+                }
+            }
             if let recorded = ObservationTimeLabels.secondaryRecorded(for: item, dateLabel: dateLabel) {
                 parts.append(recorded)
             }
@@ -252,13 +548,14 @@ enum AppointmentReport {
             }
             return parts.joined(separator: "\n")
         }
-        return (["PD Bridge — selected observations", "Factual list for appointment preparation", ""] +
+        return (["ParkinKind — selected observations", "Factual list for appointment preparation", ""] +
                 totals + [""] + lines).joined(separator: "\n\n")
     }
 }
 
 struct ObservationArchive: Equatable {
     var observations: [Observation]
+    var medicationPlans: [MedicationPlan] = []
     // A deleted watch event's opaque source key remains so delayed repeat delivery
     // cannot silently resurrect it. No note text is retained in this tombstone.
     var processedSourceKeys: Set<String>

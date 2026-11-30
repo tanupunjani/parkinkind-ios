@@ -111,17 +111,17 @@ struct WelcomeView: View {
                         Spacer(minLength: 24)
                         PDBridgeMark()
                             .frame(width: 180, height: 140)
-                        Text("Welcome to PD Bridge")
+                        Text("Welcome to ParkinKind")
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Connecting everyday experiences with better-informed care.")
+                        Text("Your journey. Your pace.")
                             .font(.title3)
                             .multilineTextAlignment(.center)
                         Text("Record observations and prepare a factual list for an appointment.")
                             .font(.body)
                             .multilineTextAlignment(.center)
-                        Text("Your saved diary stays encrypted on this iPhone. PD Bridge does not diagnose, detect falls automatically, or monitor emergencies.")
+                        Text("Your saved diary stays encrypted on this iPhone. ParkinKind does not diagnose, detect falls automatically, or monitor emergencies.")
                             .font(.footnote)
                             .multilineTextAlignment(.center)
                         Spacer(minLength: 64)
@@ -144,6 +144,7 @@ struct WelcomeView: View {
 struct MainTabs: View {
     @State private var selectedTab = 0
     @State private var showSettings = false
+    @State private var showVisitsHistory = false
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -152,10 +153,13 @@ struct MainTabs: View {
     var body: some View {
         ZStack {
             NavigationStack {
-                HomeView(
-                    onOpenHistory: { selectedTab = 1 },
+                HomeDashboardView(
+                    onOpenTrack: { selectedTab = 1 },
                     onOpenInsights: { selectedTab = 2 },
-                    onOpenAppointment: { selectedTab = 3 },
+                    onOpenHistory: {
+                        selectedTab = 3
+                        showVisitsHistory = true
+                    },
                     onOpenSettings: { showSettings = true }
                 )
             }
@@ -166,7 +170,15 @@ struct MainTabs: View {
             .accessibilityHidden(selectedTab != 0)
 
             NavigationStack {
-                HistoryView()
+                HomeView(
+                    onOpenHistory: {
+                        selectedTab = 3
+                        showVisitsHistory = true
+                    },
+                    onOpenInsights: { selectedTab = 2 },
+                    onOpenAppointment: { selectedTab = 3 },
+                    onOpenSettings: { showSettings = true }
+                )
             }
             .toolbarBackground(Palette.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -184,7 +196,7 @@ struct MainTabs: View {
             .accessibilityHidden(selectedTab != 2)
 
             NavigationStack {
-                AppointmentView(onOpenHistory: { selectedTab = 1 })
+                VisitsNavigationRoot(showHistory: $showVisitsHistory)
             }
             .toolbarBackground(Palette.page, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -195,13 +207,14 @@ struct MainTabs: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(Palette.teal)
         .foregroundColor(Palette.ink)
-        .onChange(of: selectedTab) { _, _ in
+        .onChange(of: selectedTab) { _, newTab in
             // Each destination is kept alive in the shared ZStack. Resign the
             // active field when switching destinations so its keyboard cannot
             // remain over the newly selected screen.
             UIApplication.shared.sendAction(
                 #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
             )
+            if newTab != 3 { showVisitsHistory = false }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             NativeBottomNavigation(selectedTab: $selectedTab, languageCode: languageCode)
@@ -226,27 +239,19 @@ private struct NativeBottomNavigation: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let destinations: [(title: String, symbol: String)] = [
+        ("Home", "house"),
         ("Track", "plus.circle"),
-        ("History", "calendar"),
         ("Insights", "chart.bar.xaxis"),
         ("Visits", "calendar.badge.clock")
     ]
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(spacing: 2) {
-                    ForEach(destinations.indices, id: \.self) { destinationButton(at: $0) }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    ForEach(destinations.indices, id: \.self) { destinationButton(at: $0) }
-                }
-            }
+        HStack(spacing: 4) {
+            ForEach(destinations.indices, id: \.self) { destinationButton(at: $0) }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
         .background(Palette.page.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle().fill(Palette.line).frame(height: 1).accessibilityHidden(true)
@@ -256,31 +261,24 @@ private struct NativeBottomNavigation: View {
     private func destinationButton(at index: Int) -> some View {
         let destination = destinations[index]
         let title = NativeStrings.text(destination.title, languageCode: languageCode)
-        let visibleTitle = title
         let isSelected = selectedTab == index
         return Button { selectedTab = index } label: {
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Text(visibleTitle)
-                        .font(.caption.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: true)
-                } else {
-                    VStack(spacing: 4) {
-                        Image(systemName: destination.symbol)
-                            .font(.system(size: 18, weight: .semibold))
-                            .accessibilityHidden(true)
-                        Text(visibleTitle)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(nil)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            VStack(spacing: 3) {
+                Image(systemName: destination.symbol)
+                    .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 21 : 18, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(dynamicTypeSize.isAccessibilitySize
+                          ? .system(size: 12, weight: .semibold, design: .rounded)
+                          : .caption.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .multilineTextAlignment(.center)
             .foregroundColor(isSelected ? Palette.teal : Palette.ink)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 60 : 56)
+            .padding(.horizontal, 2)
             .background(isSelected ? Palette.sage : .clear)
             .clipShape(Capsule())
             .contentShape(Capsule())
@@ -289,6 +287,167 @@ private struct NativeBottomNavigation: View {
         .accessibilityLabel(title)
         .accessibilityIdentifier("tab.\(destination.title)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct VisitsNavigationRoot: View {
+    @Binding var showHistory: Bool
+
+    var body: some View {
+        AppointmentView(onOpenHistory: { showHistory = true })
+            .navigationDestination(isPresented: $showHistory) {
+                HistoryView()
+            }
+    }
+}
+
+private struct HomeDashboardView: View {
+    let onOpenTrack: () -> Void
+    let onOpenInsights: () -> Void
+    let onOpenHistory: () -> Void
+    let onOpenSettings: () -> Void
+    @EnvironmentObject private var model: DiaryModel
+    @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
+    @State private var activeSheet: HomeSheet?
+
+    private var recentEntries: [Observation] {
+        Array(model.observations.sorted { $0.recordedAt > $1.recordedAt }.prefix(3))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                DemoBanner()
+                Text(NativeStrings.text("What would you like to do today?", languageCode: languageCode))
+                    .font(.largeTitle.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+
+                HomeShortcut(
+                    title: NativeStrings.text("Log a symptom", languageCode: languageCode),
+                    symbol: "plus.circle.fill",
+                    identifier: "home.action.track",
+                    hint: "Opens Track, where you can record a manual observation.",
+                    action: onOpenTrack
+                )
+                HomeShortcut(
+                    title: NativeStrings.text("Medication", languageCode: languageCode),
+                    symbol: "pills",
+                    identifier: "home.action.medication",
+                    hint: "Opens your locally stored medication schedules and dose records.",
+                    action: { activeSheet = .medications }
+                )
+                HomeShortcut(
+                    title: NativeStrings.text("Voice note", languageCode: languageCode),
+                    symbol: "mic",
+                    identifier: "home.action.voice",
+                    hint: "Opens optional local voice recording. Recording begins only after you choose Start.",
+                    action: { activeSheet = .voice }
+                )
+                HomeShortcut(
+                    title: NativeStrings.text("Sleep and mood", languageCode: languageCode),
+                    symbol: "moon.zzz",
+                    identifier: "home.action.sleepMood",
+                    hint: "Opens manual observation capture with sleep and energy selected.",
+                    action: { activeSheet = .sleepMood }
+                )
+                HomeShortcut(
+                    title: NativeStrings.text("Recent activity", languageCode: languageCode),
+                    symbol: "clock.arrow.circlepath",
+                    identifier: "home.action.activity",
+                    hint: "Opens History within Visits.",
+                    action: onOpenHistory
+                )
+                HomeShortcut(
+                    title: NativeStrings.text("Help and caregiver support", languageCode: languageCode),
+                    symbol: "heart.text.clipboard",
+                    identifier: "home.action.help",
+                    hint: "Opens Help. Contact details are reviewed before you choose any phone action.",
+                    action: { activeSheet = .help }
+                )
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(NativeStrings.text("Recent activity", languageCode: languageCode))
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    if recentEntries.isEmpty {
+                        Text("Your saved observations will appear here.")
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                            .background(Palette.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    } else {
+                        ForEach(recentEntries) { item in
+                            RecentObservationCard(item: item, languageCode: languageCode)
+                        }
+                    }
+                    Button(NativeStrings.text("View full History", languageCode: languageCode), action: onOpenHistory)
+                        .buttonStyle(ActionStyle())
+                        .accessibilityIdentifier("home.recent.viewHistory")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Palette.sage.opacity(0.48))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                Button(NativeStrings.text("Open Insights", languageCode: languageCode), action: onOpenInsights)
+                    .buttonStyle(ActionStyle())
+                    .accessibilityIdentifier("home.openInsights")
+            }
+            .padding(20)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+            .foregroundColor(Palette.ink)
+        }
+        .background(Palette.page)
+        .navigationTitle(NativeStrings.text("Home", languageCode: languageCode))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(NativeStrings.text("Settings", languageCode: languageCode))
+                .accessibilityIdentifier("home.openSettings")
+            }
+        }
+        .sheet(item: $activeSheet) { destination in
+            switch destination {
+            case .eventPicker: EventKindPicker(languageCode: languageCode)
+            case .sleepMood: EventKindPicker(languageCode: languageCode, initialCategory: .sleepEnergy)
+            case .medications: MedicationSchedulesView()
+            case .note: NoteEditor(item: nil)
+            case .talk:
+#if PD_BRIDGE_SYNTHETIC_BUILD
+                ScriptedTalkDemoView(onClose: { activeSheet = nil })
+#else
+                EmptyView()
+#endif
+            case .voice: VoiceNoteRecorderView()
+            case .help: HelpView()
+            }
+        }
+    }
+}
+
+private struct HomeShortcut: View {
+    let title: String
+    let symbol: String
+    let identifier: String
+    let hint: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(ActionStyle())
+        .accessibilityLabel(title)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -360,10 +519,11 @@ private struct HomeView: View {
                         .buttonStyle(ActionStyle())
                         .disabled(!model.canWrite)
                         .accessibilityHint("Record an optional clip up to two minutes. The original audio stays in the encrypted on-device vault and is not transcribed.")
+                        .accessibilityIdentifier("track.voiceNote")
                         Button(NativeStrings.text("Caregiver or help", languageCode: languageCode)) { activeSheet = .help }
                             .buttonStyle(ActionStyle())
                             .accessibilityIdentifier("home.help")
-                            .accessibilityHint("Enter caregiver details, review them, then choose Open Phone yourself. PD Bridge does not monitor emergencies or call anyone automatically.")
+                            .accessibilityHint("Enter caregiver details, review them, then choose Open Phone yourself. ParkinKind does not monitor emergencies or call anyone automatically.")
                     }
                     Text("Each action saves one manually recorded entry. You can correct it in History.")
                         .font(.footnote)
@@ -374,6 +534,15 @@ private struct HomeView: View {
                     }
                     .buttonStyle(ActionStyle())
                     .accessibilityIdentifier("home.logEvent")
+                    .disabled(!model.canWrite)
+                    Button {
+                        activeSheet = .medications
+                    } label: {
+                        Label("Medication schedules", systemImage: "pills")
+                    }
+                    .buttonStyle(ActionStyle())
+                    .accessibilityIdentifier("home.medicationSchedules")
+                    .accessibilityHint("Review schedules you entered, record Taken or Skip, and manage local reminders. ParkinKind does not give dosing advice.")
                     .disabled(!model.canWrite)
                     if NativeBuildCopy.talkDemoAvailable {
                         Button("Try scripted Talk demo (English)") { activeSheet = .talk }
@@ -401,7 +570,7 @@ private struct HomeView: View {
                                 .font(.title.bold().monospacedDigit())
                                 .accessibilityLabel("\(sevenDaySnapshot.uniqueEntryCount) saved entries in the past 7 days")
                         }
-                        Text("This counts entries saved in PD Bridge. It cannot show events that were not recorded.")
+                        Text("This counts entries saved in ParkinKind. It cannot show events that were not recorded.")
                             .font(.callout)
                         HStack(spacing: 10) {
                             Text("\(NativeStrings.text("Confirmed", languageCode: languageCode)): \(sevenDaySnapshot.confirmedCount)")
@@ -449,6 +618,7 @@ private struct HomeView: View {
                 .foregroundColor(Palette.ink)
                 .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 176 : 64)
             }
+            .accessibilityIdentifier("track.scrollView")
             .background(Palette.page)
             .navigationTitle(NativeStrings.text("Track", languageCode: languageCode))
             .navigationBarTitleDisplayMode(.inline)
@@ -467,6 +637,8 @@ private struct HomeView: View {
             }) { destination in
                 switch destination {
                 case .eventPicker: EventKindPicker(languageCode: languageCode)
+                case .sleepMood: EventKindPicker(languageCode: languageCode, initialCategory: .sleepEnergy)
+                case .medications: MedicationSchedulesView()
                 case .note: NoteEditor(item: nil)
                 case .talk:
 #if PD_BRIDGE_SYNTHETIC_BUILD
@@ -484,6 +656,8 @@ private struct HomeView: View {
 
 private enum HomeSheet: String, Identifiable {
     case eventPicker
+    case sleepMood
+    case medications
     case note
     case talk
     case voice
@@ -495,39 +669,581 @@ private struct EventKindPicker: View {
     @EnvironmentObject private var model: DiaryModel
     @Environment(\.dismiss) private var dismiss
     let languageCode: String
+    @State private var category: Observation.Category
+    @State private var selectedKind: Observation.Kind?
 
-    private let kinds: [Observation.Kind] = [.tremor, .fall, .nearFall, .freezing, .movement, .otherSymptom]
+    init(languageCode: String, initialCategory: Observation.Category = .movement) {
+        self.languageCode = languageCode
+        _category = State(initialValue: initialCategory)
+    }
+
+    private var kinds: [Observation.Kind] {
+        category.kinds.filter { $0 != .note && $0 != .medication }
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Choose one event type. PD Bridge records it manually; it does not detect events.")
-                        .font(.body)
-                    ForEach(kinds, id: \.rawValue) { kind in
-                        Button {
-                            if model.addQuickEvent(kind) { dismiss() }
-                        } label: {
-                            Label(kind.title(languageCode: languageCode), systemImage: kind.symbolName)
+            Group {
+                if let selectedKind {
+                    StructuredObservationCaptureView(kind: selectedKind, languageCode: languageCode)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Choose a category, then record only what you want. Entries are saved manually; ParkinKind does not detect or assess symptoms.")
+                                .font(.body)
+                            Picker("Observation category", selection: $category) {
+                                ForEach(Observation.Category.allCases) { option in
+                                    Text(NativeStrings.categoryTitle(option, languageCode: languageCode)).tag(option)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                            .accessibilityIdentifier("capture.category")
+
+                            ForEach(kinds, id: \.rawValue) { kind in
+                                Button {
+                                    selectedKind = kind
+                                } label: {
+                                    Label(kind.title(languageCode: languageCode), systemImage: kind.symbolName)
+                                }
+                                .buttonStyle(ActionStyle())
+                                .accessibilityIdentifier("capture.kind.\(kind.rawValue)")
+                            }
                         }
-                        .buttonStyle(ActionStyle())
-                        .disabled(!model.canWrite)
-                        .accessibilityHint(NativeBuildCopy.quickEventHint)
+                        .padding(20)
                     }
+                    .foregroundColor(Palette.ink)
+                    .background(Palette.page.ignoresSafeArea())
                 }
-                .padding(20)
             }
-            .foregroundColor(Palette.ink)
-            .background(Palette.page.ignoresSafeArea())
-            .navigationTitle(NativeStrings.text("Log an event", languageCode: languageCode))
+            .navigationTitle(selectedKind?.title(languageCode: languageCode) ?? NativeStrings.text("Log an event", languageCode: languageCode))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                if selectedKind != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Change type") { selectedKind = nil }
+                            .accessibilityIdentifier("capture.changeType")
+                    }
+                }
             }
         }
         .tint(Palette.teal)
+    }
+}
+
+private struct StructuredObservationCaptureView: View {
+    @EnvironmentObject private var model: DiaryModel
+    @Environment(\.dismiss) private var dismiss
+    let kind: Observation.Kind
+    let languageCode: String
+    @State private var text = ""
+    @State private var customLabel = ""
+    @State private var context = ""
+    @State private var personalImpact = ""
+    @State private var author = Observation.Author.patient
+    @State private var sleepMinutes = ""
+    @FocusState private var sleepMinutesFocused: Bool
+    @State private var sleepQuality: Observation.SleepQuality?
+    @State private var energy: Observation.SubjectiveLevel?
+    @State private var mood: Observation.Mood?
+
+    private var parsedSleepMinutes: Int? {
+        guard !sleepMinutes.isEmpty else { return nil }
+        return Int(sleepMinutes)
+    }
+
+    private var canSave: Bool {
+        guard model.canWrite, kind != .medication else { return false }
+        guard kind != .custom || !customLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard sleepMinutes.isEmpty || ((parsedSleepMinutes ?? -1) >= 0 && (parsedSleepMinutes ?? 1_441) <= 1_440) else { return false }
+        return context.count <= 2_000 && personalImpact.count <= 500
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Describe this observation in your own words. Details are optional.")
+                    .font(.body)
+                if kind == .custom {
+                    TextField("Custom observation label", text: $customLabel)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("capture.customLabel")
+                }
+                TextField("Description (optional)", text: $text, axis: .vertical)
+                    .lineLimit(3...6)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("capture.description")
+                authorPicker
+
+                if kind == .sleep || kind == .fatigue || kind == .energy {
+                    Group {
+                        TextField("Sleep duration in minutes (optional)", text: $sleepMinutes)
+                            .keyboardType(.numberPad)
+                            .focused($sleepMinutesFocused)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("capture.sleepMinutes")
+                        optionalPicker("Sleep quality", selection: $sleepQuality,
+                                       options: Observation.SleepQuality.allCases,
+                                       title: { $0.label })
+                            .accessibilityIdentifier("capture.sleepQuality")
+                        optionalPicker("Self-described energy", selection: $energy,
+                                       options: Observation.SubjectiveLevel.allCases,
+                                       title: { $0.label })
+                            .accessibilityIdentifier("capture.energy")
+                    }
+                    Text("These are your own notes; ParkinKind does not interpret or score them.")
+                        .font(.footnote)
+                }
+                if kind == .mood {
+                    optionalPicker("Mood or feeling", selection: $mood,
+                                   options: Observation.Mood.allCases,
+                                   title: { $0.label })
+                        .accessibilityIdentifier("capture.mood")
+                }
+                TextField("Context (optional)", text: $context, axis: .vertical)
+                    .lineLimit(2...4)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("capture.context")
+                TextField("Personal impact (optional)", text: $personalImpact, axis: .vertical)
+                    .lineLimit(2...4)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("capture.impact")
+
+                Button("Save to History") { save() }
+                    .buttonStyle(ActionStyle(prominent: true))
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("capture.save")
+            }
+            .padding(20)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("capture.scrollView")
+        .foregroundColor(Palette.ink)
+        .background(Palette.page)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { sleepMinutesFocused = false }
+                    .accessibilityIdentifier("capture.keyboardDone")
+            }
+        }
+    }
+
+    private var authorPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Recorded by", selection: $author) {
+                Text("Patient").tag(Observation.Author.patient)
+                Text("Caregiver-assisted").tag(Observation.Author.caregiverAssisted)
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .accessibilityIdentifier("capture.author")
+            Text("Choose caregiver-assisted only when the person has agreed to this entry.")
+                .font(.footnote)
+        }
+    }
+
+    private func optionalPicker<Option: Hashable & Identifiable>(
+        _ title: String,
+        selection: Binding<Option?>,
+        options: [Option],
+        title optionTitle: @escaping (Option) -> String
+    ) -> some View {
+        Picker(title, selection: selection) {
+            Text("Not recorded").tag(Optional<Option>.none)
+            ForEach(options) { option in
+                Text(optionTitle(option)).tag(Optional(option))
+            }
+        }
+        .pickerStyle(.menu)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let supplied = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = kind == .custom ? customLabel.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let savedText = supplied.isEmpty
+            ? "\(label ?? kind.title(languageCode: languageCode)) recorded manually."
+            : text
+        let details = Observation.Details(
+            author: author,
+            customLabel: label,
+            sleepDurationMinutes: parsedSleepMinutes,
+            sleepQuality: sleepQuality,
+            energyLevel: energy,
+            mood: mood,
+            context: context.isEmpty ? nil : context,
+            personalImpact: personalImpact.isEmpty ? nil : personalImpact
+        )
+        if model.addStructuredObservation(kind: kind, text: savedText, details: details) { dismiss() }
+    }
+}
+
+private struct MedicationSchedulesView: View {
+    @EnvironmentObject private var model: DiaryModel
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var reminders = MedicationScheduleNotificationController()
+    @State private var editingPlanID: UUID?
+    @State private var isCreatingPlan = false
+    @State private var name = ""
+    @State private var prescribedDose = ""
+    @State private var scheduleTimes = [Self.defaultTime()]
+    @State private var weekdays = Set(1...7)
+    @State private var isActive = true
+    @State private var planToRemove: MedicationPlan?
+    @State private var showRemoveConfirmation = false
+    @FocusState private var focusedField: MedicationPlanField?
+
+    private enum MedicationPlanField: Hashable {
+        case name
+        case prescribedDose
+    }
+
+    private var todayOccurrences: [MedicationOccurrence] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: Date())
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return MedicationScheduleAnalytics.occurrences(
+            plans: model.medicationPlans,
+            observations: model.observations,
+            in: DateInterval(start: start, end: end),
+            calendar: calendar
+        )
+    }
+
+    private var canSavePlan: Bool {
+        model.canWrite && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !prescribedDose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !scheduleTimes.isEmpty && !weekdays.isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    DemoBanner()
+                    Text("Medication schedules")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Enter only the medication name, prescribed dose, and times you choose to record. ParkinKind does not recommend or calculate doses.")
+                        .font(.body)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Today’s schedule", systemImage: "calendar")
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        if todayOccurrences.isEmpty {
+                            Text("No medication times are scheduled for today.")
+                                .font(.callout)
+                        } else {
+                            ForEach(todayOccurrences) { occurrence in
+                                occurrenceRow(occurrence)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Your saved schedules", systemImage: "pills")
+                            .font(.title2.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        if model.medicationPlans.isEmpty {
+                            Text("No schedules saved. Add one only if it matches the schedule you already follow.")
+                                .font(.callout)
+                        }
+                        ForEach(model.medicationPlans) { plan in
+                            savedPlanRow(plan)
+                        }
+                        Button(showingExistingPlan ? "Cancel schedule edit" : "Add medication schedule") {
+                            if showingExistingPlan { resetForm() }
+                            else { beginNewPlan() }
+                        }
+                        .buttonStyle(ActionStyle(prominent: !showingExistingPlan))
+                        .accessibilityIdentifier("medication.addSchedule")
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+
+                    if showingExistingPlan {
+                        planEditor
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Local reminders", systemImage: "bell")
+                            .font(.title3.bold())
+                        Text(reminders.status)
+                            .font(.callout)
+                            .accessibilityIdentifier("medication.reminderStatus")
+                        Button("Enable or update reminders") {
+                            reminders.enable(plans: model.medicationPlans)
+                        }
+                        .buttonStyle(ActionStyle())
+                        .accessibilityIdentifier("medication.enableReminders")
+                        .disabled(model.medicationPlans.isEmpty)
+                        Text("Reminder text is generic and does not show a medication name or dose. iOS may delay or omit delivery. Dismissing a reminder does not record a dose.")
+                            .font(.footnote)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+                .padding(20)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("medication.scrollView")
+            .foregroundColor(Palette.ink)
+            .background(Palette.page)
+            .navigationTitle("Medication schedules")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = nil }
+                        .accessibilityIdentifier("medication.keyboardDone")
+                }
+            }
+            .onAppear { reminders.refresh(plans: model.medicationPlans) }
+            .onChange(of: model.medicationPlans) { _, plans in reminders.refresh(plans: plans) }
+            .alert("Remove this schedule?", isPresented: $showRemoveConfirmation, presenting: planToRemove) { plan in
+                Button("Remove schedule", role: .destructive) {
+                    if model.removeMedicationPlan(plan.id) { reminders.refresh(plans: model.medicationPlans) }
+                }
+                Button("Cancel", role: .cancel) { planToRemove = nil }
+            } message: { _ in
+                Text("Existing medication records remain in History.")
+            }
+        }
+        .tint(Palette.teal)
+    }
+
+    private var showingExistingPlan: Bool { isCreatingPlan || editingPlanID != nil }
+
+    private var planEditor: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(editingPlanID == nil ? "New schedule" : "Edit schedule")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+            TextField("Medication name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.words)
+                .focused($focusedField, equals: .name)
+                .accessibilityIdentifier("medication.name")
+            TextField("Prescribed dose (as written for you)", text: $prescribedDose)
+                .textFieldStyle(.roundedBorder)
+                .focused($focusedField, equals: .prescribedDose)
+                .accessibilityIdentifier("medication.prescribedDose")
+            Toggle("Schedule active", isOn: $isActive)
+                .accessibilityIdentifier("medication.active")
+            ForEach(scheduleTimes.indices, id: \.self) { index in
+                HStack {
+                    DatePicker("Time \(index + 1)", selection: $scheduleTimes[index], displayedComponents: .hourAndMinute)
+                        .accessibilityIdentifier("medication.time.\(index)")
+                    if scheduleTimes.count > 1 {
+                        Button("Remove time \(index + 1)", systemImage: "minus.circle") {
+                            scheduleTimes.remove(at: index)
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityHint("Removes this reminder time from the schedule.")
+                    }
+                }
+                .frame(minHeight: 52)
+            }
+            if scheduleTimes.count < 4 {
+                Button("Add another time", systemImage: "plus.circle") {
+                    scheduleTimes.append(Self.nextAvailableTime(avoiding: scheduleTimes))
+                }
+                .frame(minHeight: 48)
+            }
+            Text("Days")
+                .font(.headline)
+            ForEach(Array(Calendar.current.veryShortWeekdaySymbols.enumerated()), id: \.offset) { index, symbol in
+                let weekday = index + 1
+                Toggle(Calendar.current.weekdaySymbols[index], isOn: Binding(
+                    get: { weekdays.contains(weekday) },
+                    set: { isOn in
+                        if isOn { weekdays.insert(weekday) } else { weekdays.remove(weekday) }
+                    }
+                ))
+                .accessibilityLabel("\(Calendar.current.weekdaySymbols[index]) schedule day")
+                .accessibilityValue(weekdays.contains(weekday) ? "Selected" : "Not selected")
+            }
+            Button(editingPlanID == nil ? "Save schedule" : "Save changes") { savePlan() }
+                .buttonStyle(ActionStyle(prominent: true))
+                .disabled(!canSavePlan)
+                .accessibilityIdentifier("medication.saveSchedule")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func occurrenceRow(_ occurrence: MedicationOccurrence) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(occurrence.plan.name).font(.headline)
+                    Text("\(occurrence.plan.prescribedDose) · \(occurrence.scheduledAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.callout)
+                }
+                Spacer(minLength: 8)
+                Text(occurrence.status?.rawValue.capitalized ?? "Not recorded")
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityValue(occurrence.status?.rawValue.capitalized ?? "Not recorded")
+            }
+            if let record = occurrence.record, let status = occurrence.status {
+                Text("Recorded in History at \(record.recordedAt.formatted(date: .abbreviated, time: .shortened)). Taken is your tap, not verified ingestion.")
+                    .font(.footnote)
+                HStack {
+                    if status != .taken {
+                        Button("Correct to Taken") {
+                            _ = model.correctMedicationDose(record.id, status: .taken, intakeAt: Date())
+                        }.buttonStyle(ActionStyle())
+                    }
+                    if status != .skipped {
+                        Button("Correct to Skip") {
+                            _ = model.correctMedicationDose(record.id, status: .skipped, intakeAt: nil)
+                        }.buttonStyle(ActionStyle())
+                    }
+                }
+            } else {
+                HStack {
+                    Button("Taken") {
+                        _ = model.recordMedicationDose(planID: occurrence.plan.id, slotID: occurrence.slot.id,
+                                                       scheduledAt: occurrence.scheduledAt, status: .taken)
+                    }
+                    .buttonStyle(ActionStyle(prominent: true))
+                    .accessibilityIdentifier("medication.taken.\(occurrence.slot.id.uuidString)")
+                    Button("Skip") {
+                        _ = model.recordMedicationDose(planID: occurrence.plan.id, slotID: occurrence.slot.id,
+                                                       scheduledAt: occurrence.scheduledAt, status: .skipped)
+                    }
+                    .buttonStyle(ActionStyle())
+                    .accessibilityIdentifier("medication.skip.\(occurrence.slot.id.uuidString)")
+                    Button("Snooze 10 min") {
+                        reminders.snooze(planID: occurrence.plan.id, slotID: occurrence.slot.id,
+                                         scheduledAt: occurrence.scheduledAt)
+                    }
+                    .buttonStyle(ActionStyle())
+                    .accessibilityIdentifier("medication.snooze.\(occurrence.slot.id.uuidString)")
+                }
+                Text("No dose is recorded until you choose Taken or Skip.")
+                    .font(.footnote)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private func savedPlanRow(_ plan: MedicationPlan) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(plan.name).font(.headline)
+            Text("\(plan.prescribedDose) · \(plan.scheduleSlots.map(Self.timeLabel).joined(separator: ", "))")
+                .font(.callout)
+            Text("\(plan.weekdays.count) selected day(s) · \(plan.isActive ? "Active" : "Paused")")
+                .font(.footnote)
+            HStack {
+                Button("Edit") { beginEditing(plan) }.buttonStyle(ActionStyle())
+                Button("Remove", role: .destructive) {
+                    planToRemove = plan
+                    showRemoveConfirmation = true
+                }.buttonStyle(ActionStyle(destructive: true))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    private func beginNewPlan() {
+        editingPlanID = nil
+        isCreatingPlan = true
+        name = ""
+        prescribedDose = ""
+        scheduleTimes = [Self.defaultTime()]
+        weekdays = Set(1...7)
+        isActive = true
+    }
+
+    private func beginEditing(_ plan: MedicationPlan) {
+        editingPlanID = plan.id
+        isCreatingPlan = false
+        name = plan.name
+        prescribedDose = plan.prescribedDose
+        scheduleTimes = plan.scheduleSlots.map { slot in
+            Calendar.current.date(from: DateComponents(hour: slot.hour, minute: slot.minute)) ?? Self.defaultTime()
+        }
+        weekdays = plan.weekdays
+        isActive = plan.isActive
+    }
+
+    private func savePlan() {
+        let slots = scheduleTimes.compactMap { date -> MedicationScheduleSlot? in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            guard let hour = parts.hour, let minute = parts.minute else { return nil }
+            return MedicationScheduleSlot(hour: hour, minute: minute)
+        }
+        let prior = editingPlanID.flatMap { id in model.medicationPlans.first { $0.id == id } }
+        let plan = MedicationPlan(id: editingPlanID ?? UUID(), name: name, prescribedDose: prescribedDose,
+                                  scheduleSlots: slots, weekdays: weekdays,
+                                  isActive: isActive, createdAt: prior?.createdAt ?? Date())
+        guard plan.isValid else {
+            model.showNotice("Enter a name, prescribed dose, at least one time, and at least one day.", tone: .error)
+            return
+        }
+        if model.saveMedicationPlan(plan) {
+            resetForm()
+            reminders.refresh(plans: model.medicationPlans)
+        }
+    }
+
+    private func resetForm() {
+        editingPlanID = nil
+        isCreatingPlan = false
+        name = ""
+        prescribedDose = ""
+        scheduleTimes = [Self.defaultTime()]
+        weekdays = Set(1...7)
+        isActive = true
+    }
+
+    private static func defaultTime() -> Date {
+        Calendar.current.date(from: DateComponents(hour: 8, minute: 0)) ?? Date()
+    }
+
+    private static func nextAvailableTime(avoiding dates: [Date]) -> Date {
+        let calendar = Calendar.current
+        let used = Set(dates.map { calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0) })
+        for offset in 1...24 {
+            let minuteOfDay = (8 * 60 + offset * 60) % (24 * 60)
+            if !used.contains(minuteOfDay),
+               let candidate = calendar.date(from: DateComponents(hour: minuteOfDay / 60, minute: minuteOfDay % 60)) {
+                return candidate
+            }
+        }
+        return defaultTime()
+    }
+
+    private static func timeLabel(_ slot: MedicationScheduleSlot) -> String {
+        Calendar.current.date(from: DateComponents(hour: slot.hour, minute: slot.minute))?
+            .formatted(date: .omitted, time: .shortened) ?? "Time unavailable"
     }
 }
 
@@ -703,22 +1419,23 @@ private struct InsightsView: View {
                         .accessibilityLabel("Chart values. \(accessibleTotals)")
                 }
 
-                analyticsCard(title: "Events by type", symbol: "chart.bar.fill") {
-                    let counts = snapshot.kindCounts.filter { $0.count > 0 && $0.kind != .note }
+                analyticsCard(title: "Recorded entries by category", symbol: "chart.bar.fill") {
+                    let counts = snapshot.categoryCounts.filter { $0.count > 0 }
                     if counts.isEmpty {
-                        Text("No event types recorded in this period.")
+                        Text("No categories have saved entries in this period.")
                     } else {
                         Chart(counts) { item in
                             BarMark(
                                 x: .value("Saved entries", item.count),
-                                y: .value("Event type", item.kind.title(languageCode: languageCode))
+                                y: .value("Category", NativeStrings.categoryTitle(item.category, languageCode: languageCode))
                             )
                             .foregroundStyle(Palette.blue)
                         }
-                        .frame(height: max(170, CGFloat(counts.count) * 42))
-                        .accessibilityLabel("Saved entries by event type")
-                        Text(counts.map { "\($0.kind.title(languageCode: languageCode)): \($0.count)" }.joined(separator: ", "))
+                        .frame(height: max(170, CGFloat(counts.count) * 34))
+                        .accessibilityLabel("Saved entries by category")
+                        Text(counts.map { "\(NativeStrings.categoryTitle($0.category, languageCode: languageCode)): \($0.count)" }.joined(separator: ", "))
                             .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -731,6 +1448,10 @@ private struct InsightsView: View {
                     MetricTile(title: NativeStrings.text("Near-falls recorded", languageCode: languageCode), value: snapshot.nearFallCount, symbol: Observation.Kind.nearFall.symbolName)
                     MetricTile(title: NativeStrings.text("Freezing recorded", languageCode: languageCode), value: snapshot.freezingCount, symbol: Observation.Kind.freezing.symbolName)
                     MetricTile(title: NativeStrings.text("Tremor recorded", languageCode: languageCode), value: snapshot.tremorCount, symbol: Observation.Kind.tremor.symbolName)
+                    MetricTile(title: "Marked Taken", value: snapshot.medicationTakenCount, symbol: "checkmark.circle")
+                    MetricTile(title: "Marked Skip", value: snapshot.medicationSkippedCount, symbol: "forward.end")
+                    MetricTile(title: "Sleep / energy entries", value: snapshot.sleepObservationCount, symbol: "bed.double")
+                    MetricTile(title: "Mood entries", value: snapshot.moodObservationCount, symbol: "heart")
                 }
 
                 analyticsCard(title: NativeStrings.text("Freezing and tremor entries", languageCode: languageCode), symbol: "waveform.path") {
@@ -803,9 +1524,9 @@ private struct InsightsView: View {
                     }
                 }
 
-                Text(NativeStrings.text("Descriptive counts of entries saved in PD Bridge. These do not measure disease progression or predict what may happen.", languageCode: languageCode))
+                Text(NativeStrings.text("Descriptive counts of entries saved in ParkinKind. These do not measure disease progression or predict what may happen.", languageCode: languageCode))
                     .font(.footnote)
-                Text(NativeStrings.text("Entries are grouped by the time they were saved in PD Bridge. Imported records may also have a separate occurrence time. A zero count means no entries were recorded in this app for the selected period.", languageCode: languageCode))
+                Text(NativeStrings.text("Entries are grouped by the time they were saved in ParkinKind. Imported records may also have a separate occurrence time. A zero count means no entries were recorded in this app for the selected period.", languageCode: languageCode))
                     .font(.footnote)
             }
             .foregroundColor(Palette.navy)
@@ -840,9 +1561,9 @@ private struct InsightsView: View {
     private func historyTimeLabel(_ entry: ObservationAnalyticsService.FallRecord) -> String {
         let occurrence = entry.occurredAt.formatted(date: .abbreviated, time: .shortened)
         let recorded = entry.recordedAt.formatted(date: .abbreviated, time: .shortened)
-        guard entry.source != .manual else { return "Recorded in PD Bridge: \(recorded)" }
+        guard entry.source != .manual else { return "Recorded in ParkinKind: \(recorded)" }
         guard entry.recordedAt != entry.occurredAt else { return "Occurred: \(occurrence)" }
-        return "Occurred: \(occurrence) · Recorded in PD Bridge: \(recorded)"
+        return "Occurred: \(occurrence) · Recorded in ParkinKind: \(recorded)"
     }
 }
 
@@ -867,12 +1588,23 @@ private struct MetricTile: View {
     }
 }
 
+private enum HistoryEditor: Identifiable {
+    case note(Observation)
+    case medication(Observation)
+
+    var id: UUID {
+        switch self {
+        case .note(let item), .medication(let item): return item.id
+        }
+    }
+}
+
 private struct HistoryView: View {
     @EnvironmentObject private var model: DiaryModel
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
-    @State private var editing: Observation?
+    @State private var editing: HistoryEditor?
     @State private var query = ""
     @State private var statusFilter = ObservationHistoryQuery.Status.all
     @State private var kindFilter = "all"
@@ -902,7 +1634,7 @@ private struct HistoryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 DemoBanner()
                 if let removed = model.lastRemoved {
                     Button {
@@ -1022,8 +1754,28 @@ private struct HistoryView: View {
                                 .font(.body)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        if let customLabel = item.details.customLabel {
+                            Text("Custom observation: \(customLabel)")
+                                .font(.footnote.weight(.semibold))
+                        }
                         Text(NativeStrings.text(item.origin.sourceLabel, languageCode: languageCode))
                             .font(.footnote)
+                        Text(item.details.author.label)
+                            .font(.footnote)
+                            .accessibilityIdentifier("history.author.\(item.id.uuidString)")
+                        if let dose = item.details.medicationDose {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(dose.status.rawValue.capitalized) · \(dose.medicationName) · \(dose.prescribedDose)")
+                                    .font(.callout.weight(.semibold))
+                                Text("Scheduled: \(dose.scheduledAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.footnote)
+                                if let intakeAt = dose.intakeAt {
+                                    Text("Recorded Taken at: \(intakeAt.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(.footnote)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
                         if item.savedText != item.originalText {
                             Label("Edited · original wording preserved", systemImage: "pencil")
                                 .font(.footnote.weight(.semibold))
@@ -1073,7 +1825,11 @@ private struct HistoryView: View {
                         }
                         HStack(spacing: 10) {
                             if item.voiceNote == nil {
-                                Button(NativeStrings.text("Edit", languageCode: languageCode)) { editing = item }
+                                Button(item.details.medicationDose == nil
+                                       ? NativeStrings.text("Edit", languageCode: languageCode)
+                                       : "Correct medication record") {
+                                    editing = item.details.medicationDose == nil ? .note(item) : .medication(item)
+                                }
                                     .buttonStyle(ActionStyle())
                                     .disabled(!model.canWrite)
                             }
@@ -1103,7 +1859,12 @@ private struct HistoryView: View {
             query = ""
             editing = nil
         }
-        .sheet(item: $editing) { NoteEditor(item: $0) }
+        .sheet(item: $editing) { destination in
+            switch destination {
+            case .note(let item): NoteEditor(item: item)
+            case .medication(let item): MedicationDoseCorrectionView(item: item)
+            }
+        }
     }
 }
 
@@ -1170,6 +1931,7 @@ private struct VoiceNoteRecorderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var capture = LocalVoiceCapture()
     @State private var spokenLanguage = VoiceNoteAttachment.SpokenLanguage.unspecified
+    @State private var author = Observation.Author.patient
     @State private var saved = false
 
     var body: some View {
@@ -1190,6 +1952,13 @@ private struct VoiceNoteRecorderView: View {
                     .pickerStyle(.menu)
                     .frame(minHeight: 56)
                     .accessibilityLabel("Spoken language tag, optional. This does not translate or transcribe the recording.")
+                    Picker("Recorded by", selection: $author) {
+                        Text("Patient").tag(Observation.Author.patient)
+                        Text("Caregiver-assisted").tag(Observation.Author.caregiverAssisted)
+                    }
+                    .pickerStyle(.menu)
+                    .frame(minHeight: 52)
+                    .accessibilityHint("Choose caregiver-assisted only with the person's permission.")
 
                     if capture.isRecording {
                         Text("Recording · \(capture.elapsedSeconds / 60):\(String(format: "%02d", capture.elapsedSeconds % 60))")
@@ -1208,7 +1977,7 @@ private struct VoiceNoteRecorderView: View {
                         .buttonStyle(ActionStyle())
                         .accessibilityHint("Listen to the original recording before saving. No transcript is created.")
                         Button("Save voice note") {
-                            guard model.addVoiceNote(recording) else { return }
+                            guard model.addVoiceNote(recording, author: author) else { return }
                             saved = true
                             capture.discard()
                             dismiss()
@@ -1291,14 +2060,14 @@ private struct HelpView: View {
                     Text("Help")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text("PD Bridge does not monitor emergencies, contact anyone automatically, or provide emergency response. If someone is in immediate danger, contact local emergency services directly.")
+                    Text("ParkinKind does not monitor emergencies, contact anyone automatically, or provide emergency response. If someone is in immediate danger, contact local emergency services directly.")
                         .font(.body.weight(.semibold))
                         .foregroundColor(Palette.danger)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                    Text("Enter caregiver details only when you want to place a call. PD Bridge does not save them, request or share your location, or place calls automatically. Review the details before choosing the separate Phone action.")
+                    Text("Enter caregiver details only when you want to place a call. ParkinKind does not save them, request or share your location, or place calls automatically. Review the details before choosing the separate Phone action.")
                         .font(.body)
                     TextField("Caregiver name", text: $caregiverName)
                         .textInputAutocapitalization(.words)
@@ -1330,7 +2099,7 @@ private struct HelpView: View {
                     }
                     .disabled(!canReviewCall)
                     .buttonStyle(ActionStyle(prominent: true))
-                    .accessibilityHint("Shows the name and number before opening Phone. No call is placed by PD Bridge.")
+                    .accessibilityHint("Shows the name and number before opening Phone. No call is placed by ParkinKind.")
                     .accessibilityIdentifier("help.reviewCallDetails")
                     Text("Name and number stay temporarily in this screen and are cleared when you leave Help.")
                         .font(.footnote)
@@ -1372,7 +2141,7 @@ private struct HelpView: View {
                             .monospacedDigit()
                             .accessibilityLabel("Phone number: \(normalizedPhone)")
                             .accessibilityIdentifier("help.reviewPhoneNumber")
-                        Text("PD Bridge will not call automatically. Open Phone only if these details are correct; the Phone app may show another confirmation.")
+                        Text("ParkinKind will not call automatically. Open Phone only if these details are correct; the Phone app may show another confirmation.")
                             .font(.body)
                         Spacer(minLength: 12)
                         Button("Open Phone") {
@@ -1486,32 +2255,73 @@ private struct AppointmentView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let onOpenHistory: () -> Void
     @State private var reportPreviewExpanded = false
-    @State private var reportPeriod = VisitPeriod.fourWeeks
+    @State private var reportPeriod = VisitPeriod.thirtyDays
+    @State private var reportCategory = "all"
+    @State private var customStartDate = Calendar.current.date(byAdding: .day, value: -6, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+    @State private var customEndDate = Date()
 
     private enum VisitPeriod: String, CaseIterable, Identifiable {
-        case fourWeeks, allTime
+        case sevenDays, thirtyDays, ninetyDays, custom, allTime
         var id: String { rawValue }
-        var title: String { self == .fourWeeks ? "Last 4 weeks" : "All selected dates" }
+        var title: String {
+            switch self {
+            case .sevenDays: return "Last 7 days"
+            case .thirtyDays: return "Last 30 days"
+            case .ninetyDays: return "Last 90 days"
+            case .custom: return "Custom dates"
+            case .allTime: return "All selected dates"
+            }
+        }
     }
 
     private var usesSingleColumn: Bool { comfortMode || dynamicTypeSize.isAccessibilitySize }
 
+    private var selectedReportRange: DateInterval? {
+        guard reportPeriod != .allTime else { return nil }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let start: Date
+        let endDay: Date
+        switch reportPeriod {
+        case .sevenDays:
+            start = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+            endDay = today
+        case .thirtyDays:
+            start = calendar.date(byAdding: .day, value: -29, to: today) ?? today
+            endDay = today
+        case .ninetyDays:
+            start = calendar.date(byAdding: .day, value: -89, to: today) ?? today
+            endDay = today
+        case .custom:
+            start = calendar.startOfDay(for: customStartDate)
+            endDay = calendar.startOfDay(for: customEndDate)
+        case .allTime:
+            return nil
+        }
+        guard endDay >= start else { return DateInterval(start: start, end: start) }
+        guard let end = calendar.date(byAdding: .day, value: 1, to: endDay) else {
+            return DateInterval(start: start, end: start)
+        }
+        return DateInterval(start: start, end: end)
+    }
+
     var body: some View {
         let confirmedEntries = model.observations.filter { $0.confirmation == .userConfirmed }
         let selectedEntries = AppointmentReport.selectedEntries(from: model.observations)
-        let periodStart = Calendar.current.date(byAdding: .day, value: -27, to: Calendar.current.startOfDay(for: Date())) ?? Date.distantPast
-        let entries = reportPeriod == .allTime ? selectedEntries : selectedEntries.filter { $0.recordedAt >= periodStart }
-        let availableEntries = confirmedEntries.filter {
-            !$0.includeInAppointment && (reportPeriod == .allTime || $0.recordedAt >= periodStart)
-        }
+        let range = selectedReportRange
+        let category = Observation.Category(rawValue: reportCategory)
+        let entries = AppointmentReport.filteredEntries(from: model.observations,
+                                                        recordedIn: range, category: category)
+        let availableEntries = AppointmentReport.availableEntries(from: model.observations,
+                                                                  recordedIn: range, category: category)
         let reportText = factualReportText(entries, languageCode: languageCode)
         let occurrenceDates = entries.map(\.occurredAt).sorted()
-        let categoryCounts = Observation.Kind.allCases.map { kind in
-            AppointmentKindCount(kind: kind, count: entries.filter { $0.kind == kind }.count)
+        let categoryCounts = Observation.Category.allCases.map { category in
+            AppointmentCategoryCount(category: category, count: entries.filter { $0.kind.category == category }.count)
         }.filter { $0.count > 0 }
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 DemoBanner()
                 if let notice = model.notice { NoticeBanner(message: notice, tone: model.noticeTone) }
                 Text("Prepare for your visit")
@@ -1520,6 +2330,12 @@ private struct AppointmentView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text("A simple summary of selected records to discuss with your care team.")
                     .font(.body)
+                Button(action: onOpenHistory) {
+                    Label("Open History", systemImage: "list.bullet.rectangle")
+                }
+                .buttonStyle(ActionStyle())
+                .accessibilityIdentifier("visits.openHistory")
+                .accessibilityHint("Opens your saved observations, corrections, inclusion choices, and caregiver attribution.")
                 Picker("Reporting period", selection: $reportPeriod) {
                     ForEach(VisitPeriod.allCases) { period in
                         Text(period.title).tag(period)
@@ -1528,8 +2344,29 @@ private struct AppointmentView: View {
                 .pickerStyle(.menu)
                 .frame(minHeight: 56)
                 .accessibilityIdentifier("appointment.period")
+                if reportPeriod == .custom {
+                    DatePicker("From", selection: $customStartDate,
+                               in: Date.distantPast...Calendar.current.startOfDay(for: customEndDate),
+                               displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                        .accessibilityIdentifier("appointment.customStart")
+                    DatePicker("Through", selection: $customEndDate,
+                               in: Calendar.current.startOfDay(for: customStartDate)...Date.distantFuture,
+                               displayedComponents: .date)
+                        .datePickerStyle(.compact)
+                        .accessibilityIdentifier("appointment.customEnd")
+                }
+                Picker("Category", selection: $reportCategory) {
+                    Text("All categories").tag("all")
+                    ForEach(Observation.Category.allCases) { option in
+                        Text(NativeStrings.categoryTitle(option, languageCode: languageCode)).tag(option.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(minHeight: 56)
+                .accessibilityIdentifier("appointment.categoryFilter")
                 if selectedEntries.count > entries.count {
-                    Text("\(selectedEntries.count - entries.count) selected entry or entries are outside this reporting period. Choose All selected dates to include them.")
+                    Text("\(selectedEntries.count - entries.count) selected entry or entries are outside the current report filters. Change the date range or category to view them.")
                         .font(.footnote)
                 }
                 if entries.isEmpty {
@@ -1544,6 +2381,7 @@ private struct AppointmentView: View {
                         if confirmedEntries.isEmpty {
                             Button("Review entries in History", action: onOpenHistory)
                                 .buttonStyle(ActionStyle())
+                                .accessibilityIdentifier("visits.reviewHistory")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1559,10 +2397,8 @@ private struct AppointmentView: View {
                     ? [GridItem(.flexible())]
                     : [GridItem(.adaptive(minimum: 126), spacing: 12)], spacing: 12) {
                     CountTile(title: "Selected entries", count: entries.count)
-                    ForEach([Observation.Kind.fall, .nearFall, .freezing, .tremor, .movement, .otherSymptom, .note].filter { kind in
-                        entries.contains { $0.kind == kind }
-                    }, id: \.rawValue) { kind in
-                        CountTile(title: kind.title(languageCode: languageCode), count: entries.filter { $0.kind == kind }.count)
+                    ForEach(categoryCounts) { count in
+                        CountTile(title: NativeStrings.categoryTitle(count.category, languageCode: languageCode), count: count.count)
                     }
                 }
                 Button {
@@ -1582,13 +2418,13 @@ private struct AppointmentView: View {
                 .disabled(entries.isEmpty || model.storageError != nil)
                 if !entries.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Selected entries by type", systemImage: "chart.bar")
+                        Label("Selected entries by category", systemImage: "chart.bar")
                             .font(.title3.bold())
                             .accessibilityAddTraits(.isHeader)
                         Chart(categoryCounts) { category in
                             BarMark(
                                 x: .value("Selected entries", category.count),
-                                y: .value("Event type", category.kind.title(languageCode: languageCode))
+                                y: .value("Category", NativeStrings.categoryTitle(category.category, languageCode: languageCode))
                             )
                             .foregroundStyle(Palette.teal)
                             .annotation(position: .trailing) {
@@ -1597,13 +2433,13 @@ private struct AppointmentView: View {
                         }
                         .chartXAxis { AxisMarks(position: .bottom) }
                         .frame(height: max(120, CGFloat(categoryCounts.count) * 36))
-                        .accessibilityLabel("Bar chart of the selected appointment entries by event type")
+                        .accessibilityLabel("Bar chart of the selected appointment entries by category")
                         Text(categoryCounts.map {
-                            "\($0.kind.title(languageCode: languageCode)): \($0.count)"
+                            "\(NativeStrings.categoryTitle($0.category, languageCode: languageCode)): \($0.count)"
                         }.joined(separator: ", "))
                             .font(.footnote)
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("Selected entry counts. \(categoryCounts.map { "\($0.kind.title(languageCode: languageCode)): \($0.count)" }.joined(separator: ". "))")
+                            .accessibilityLabel("Selected entry counts. \(categoryCounts.map { "\(NativeStrings.categoryTitle($0.category, languageCode: languageCode)): \($0.count)" }.joined(separator: ". "))")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
@@ -1743,7 +2579,7 @@ private struct AppointmentView: View {
         let formatter = UISimpleTextPrintFormatter(text: reportText)
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary: nil)
-        info.jobName = "PD Bridge selected observations"
+        info.jobName = "ParkinKind selected observations"
         info.outputType = .general
         controller.printInfo = info
         controller.printFormatter = formatter
@@ -1778,10 +2614,10 @@ private struct AppointmentView: View {
     }
 }
 
-private struct AppointmentKindCount: Identifiable {
-    let kind: Observation.Kind
+private struct AppointmentCategoryCount: Identifiable {
+    let category: Observation.Category
     let count: Int
-    var id: String { kind.rawValue }
+    var id: String { category.rawValue }
 }
 
 private extension ObservationHistoryQuery.Status {
@@ -1857,14 +2693,14 @@ private struct SettingsView: View {
                     .accessibilityHint("Uses larger action labels and a single-column layout for grouped controls.")
                 Text("Comfort Mode uses larger action labels and taller buttons. Text also follows the iPhone’s Dynamic Type setting. The interface has no decorative motion.")
                     .font(.callout)
-                Text("Local medication reminder")
+                Text("Local daily journal reminder")
                     .font(.title2.bold())
                 DatePicker("Reminder time", selection: Binding(
                     get: { medicationReminder.selectedTime },
                     set: { medicationReminder.setTime($0) }
                 ), displayedComponents: .hourAndMinute)
                     .frame(minHeight: 56)
-                Toggle("Daily medication reminder", isOn: Binding(
+                Toggle("Daily journal reminder", isOn: Binding(
                     get: { medicationReminder.isEnabled },
                     set: { enabled in enabled ? medicationReminder.enable() : medicationReminder.disable() }
                 ))
@@ -1872,7 +2708,7 @@ private struct SettingsView: View {
                     .frame(minHeight: 56)
                     .tint(Palette.teal)
                     .accessibilityValue(medicationReminder.isEnabled ? "On" : "Off")
-                    .accessibilityHint("Turning this on asks iOS for permission. The reminder is local and does not confirm that medication was taken.")
+                    .accessibilityHint("Turning this on asks iOS for permission. This generic journal prompt does not record medication or confirm that anything was taken.")
                 Text(medicationReminder.status)
                     .font(.callout)
                     .accessibilityElement(children: .combine)
@@ -1885,7 +2721,7 @@ private struct SettingsView: View {
                     Link("Privacy Policy", destination: url)
                         .font(.body.weight(.semibold))
                         .frame(minHeight: 56)
-                        .accessibilityHint("Opens the published PD Bridge privacy policy")
+                        .accessibilityHint("Opens the published ParkinKind privacy policy")
                         .accessibilityIdentifier("settings.privacyPolicyLink")
                 }
                 Text(NativeBuildCopy.privacyNotice)
@@ -1898,7 +2734,7 @@ private struct SettingsView: View {
 
                 Text("Encrypted backup")
                     .font(.title2.bold())
-                Text("A backup is encrypted with a passphrase that PD Bridge does not keep. Saved voice recordings are included in the encrypted backup. If you forget the passphrase, the file cannot be recovered. You choose where the encrypted file is saved; a cloud location is outside this app’s device-only storage.")
+                Text("A backup is encrypted with a passphrase that ParkinKind does not keep. Saved voice recordings, medication schedules, and dose records are included. Interface preferences and notification permission are not. If you forget the passphrase, the file cannot be recovered. You choose where the encrypted file is saved; a cloud location is outside this app’s device-only storage.")
                     .font(.callout)
                 SecureField(
                     "Backup passphrase (12+ characters)",
@@ -1930,7 +2766,7 @@ private struct SettingsView: View {
 
                 Text("Import and merge backup")
                     .font(.title2.bold())
-                Text("Import preserves existing entries. A duplicate source event is not added again. Conflicting record identifiers are rejected without changing the vault.")
+                Text("Import merges observations and user-entered medication schedules. Duplicate source events are skipped and conflicting record identifiers are rejected without changing the vault.")
                     .font(.callout)
                 Button(NativeStrings.text("Choose encrypted backup file", languageCode: languageCode)) { showImporter = true }
                     .buttonStyle(ActionStyle())
@@ -2007,7 +2843,7 @@ private struct SettingsView: View {
             Button("Create encrypted backup") { prepareExport() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("PD Bridge will create an encrypted copy using your passphrase. You choose its destination; a saved copy is outside this iPhone's local deletion controls.")
+            Text("ParkinKind will create an encrypted copy using your passphrase. You choose its destination; a saved copy is outside this iPhone's local deletion controls.")
         }
         .confirmationDialog("Import and merge this backup?", isPresented: $showImportConfirmation) {
             Button("Import and merge") { performImport() }
@@ -2019,7 +2855,7 @@ private struct SettingsView: View {
             Button(NativeStrings.text("Delete all observations", languageCode: languageCode), role: .destructive) { beginDelete() }
             Button(NativeStrings.text("Cancel", languageCode: languageCode), role: .cancel) {}
         } message: {
-            Text("PD Bridge will remove the local encryption key, observation file, and locally stored voice notes. If interrupted, deletion stays pending and resumes when the app opens. A small device-only deletion timestamp remains to reject older queued Watch events. Encrypted backup files saved elsewhere are unaffected, and flash storage is not physically overwritten.")
+            Text("ParkinKind will remove saved observations, medication schedules, dose records, voice notes, and the local encryption key. It will ask iOS to cancel ParkinKind reminders. If interrupted, deletion stays pending and resumes when the app opens. A small device-only deletion timestamp remains to reject older queued Watch events. Encrypted backup files saved elsewhere are unaffected, and flash storage is not physically overwritten.")
         }
         .onChange(of: model.sensitiveStateGeneration) { _, _ in
             exportPassphrase = ""
@@ -2064,6 +2900,60 @@ private struct SettingsView: View {
     }
 }
 
+private struct MedicationDoseCorrectionView: View {
+    @EnvironmentObject private var model: DiaryModel
+    @Environment(\.dismiss) private var dismiss
+    let item: Observation
+    @State private var status: MedicationDoseStatus
+    @State private var intakeAt: Date
+
+    init(item: Observation) {
+        self.item = item
+        let dose = item.details.medicationDose
+        _status = State(initialValue: dose?.status ?? .skipped)
+        _intakeAt = State(initialValue: dose?.intakeAt ?? Date())
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Medication record") {
+                    Text(item.details.medicationDose?.medicationName ?? "Medication")
+                    Text(item.details.medicationDose?.prescribedDose ?? "")
+                    Picker("Recorded status", selection: $status) {
+                        Text("Taken").tag(MedicationDoseStatus.taken)
+                        Text("Skipped").tag(MedicationDoseStatus.skipped)
+                    }
+                    if status == .taken {
+                        DatePicker("Time recorded as taken", selection: $intakeAt,
+                                   in: Date.distantPast...Date(), displayedComponents: [.date, .hourAndMinute])
+                    }
+                }
+                Section {
+                    Text("This correction records what you report. It does not verify that a dose was taken.")
+                        .font(.footnote)
+                }
+            }
+            .navigationTitle("Correct medication record")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save correction") {
+                        guard model.correctMedicationDose(item.id, status: status,
+                                                          intakeAt: status == .taken ? intakeAt : nil) else { return }
+                        dismiss()
+                    }
+                    .disabled(!model.canWrite)
+                }
+            }
+        }
+        .tint(Palette.teal)
+    }
+}
+
 private struct NoteEditor: View {
     @EnvironmentObject private var model: DiaryModel
     @Environment(\.dismiss) private var dismiss
@@ -2071,6 +2961,7 @@ private struct NoteEditor: View {
     @FocusState private var editorFocused: Bool
     let item: Observation?
     @State private var text: String = ""
+    @State private var author = Observation.Author.patient
 
     var body: some View {
         NavigationStack {
@@ -2107,6 +2998,18 @@ private struct NoteEditor: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .accessibilityLabel(NativeBuildCopy.noteAccessibilityLabel)
                             .accessibilityHint("Original wording is preserved exactly as entered.")
+                        if item == nil {
+                            Picker("Recorded by", selection: $author) {
+                                Text("Patient").tag(Observation.Author.patient)
+                                Text("Caregiver-assisted").tag(Observation.Author.caregiverAssisted)
+                            }
+                            .pickerStyle(.menu)
+                            .frame(minHeight: 52)
+                            .accessibilityHint("Choose caregiver-assisted only with the person's permission.")
+                        } else {
+                            Text(item?.details.author.label ?? "")
+                                .font(.footnote)
+                        }
                         Button(NativeStrings.text("Save", languageCode: languageCode)) {
                             saveNote()
                         }
@@ -2133,7 +3036,10 @@ private struct NoteEditor: View {
                         .disabled(!canSave)
                 }
             }
-            .onAppear { text = item?.savedText ?? "" }
+            .onAppear {
+                text = item?.savedText ?? ""
+                author = item?.details.author == .caregiverAssisted ? .caregiverAssisted : .patient
+            }
             .onChange(of: model.sensitiveStateGeneration) { _, _ in text = "" }
         }
     }
@@ -2144,7 +3050,7 @@ private struct NoteEditor: View {
 
     private func saveNote() {
         guard canSave else { return }
-        let saved = item.map { model.edit($0.id, text: text) } ?? model.addNote(text)
+        let saved = item.map { model.edit($0.id, text: text) } ?? model.addNote(text, author: author)
         if saved { dismiss() }
     }
 }
@@ -2288,6 +3194,12 @@ private struct ScriptedTalkDemoView: View {
 }
 #endif
 
+private extension Observation.Category {
+    var kinds: [Observation.Kind] {
+        Observation.Kind.allCases.filter { $0.category == self }
+    }
+}
+
 private extension Observation.Kind {
     func title(languageCode: String = NativeLanguage.english.rawValue) -> String {
         NativeStrings.observationKindTitle(self, languageCode: languageCode)
@@ -2302,6 +3214,27 @@ private extension Observation.Kind {
         case .tremor: return "waveform.path"
         case .movement: return "figure.walk"
         case .otherSymptom: return "ellipsis"
+        case .stiffness: return "figure.cooldown"
+        case .slowness: return "figure.walk.motion"
+        case .dyskinesia, .dystonia: return "figure.dance"
+        case .balanceDifficulty: return "figure.stand"
+        case .onState, .offState, .wearingOff, .medicationNotSure, .medication: return "pills"
+        case .sleep: return "bed.double"
+        case .fatigue: return "battery.25"
+        case .energy: return "bolt"
+        case .mood: return "heart"
+        case .pain: return "cross.case"
+        case .dizziness: return "circle.dashed"
+        case .digestion: return "leaf"
+        case .bladder: return "drop"
+        case .speech: return "waveform"
+        case .drooling: return "drop.circle"
+        case .swallowing: return "mouth"
+        case .memory: return "brain.head.profile"
+        case .concentration: return "scope"
+        case .exercise: return "figure.run"
+        case .rehabilitation: return "figure.cooldown"
+        case .custom: return "plus.circle"
         }
     }
 }

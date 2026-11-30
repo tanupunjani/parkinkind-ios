@@ -21,6 +21,7 @@ private struct BackupArchive: Codable {
     let formatVersion: Int
     let observations: [Observation]
     let processedSourceKeys: [String]
+    let medicationPlans: [MedicationPlan]?
 }
 
 /// Encrypted, user-initiated backup. The passphrase is never saved by this
@@ -44,9 +45,10 @@ enum ObservationBackup {
         }
         let key = try deriveKey(passphrase: passphrase, salt: salt)
         let plaintext = try JSONEncoder().encode(BackupArchive(
-            formatVersion: 1,
+            formatVersion: 2,
             observations: archive.observations,
-            processedSourceKeys: archive.processedSourceKeys.sorted()
+            processedSourceKeys: archive.processedSourceKeys.sorted(),
+            medicationPlans: archive.medicationPlans
         ))
         let box = try AES.GCM.seal(plaintext, using: key, authenticating: context)
         guard let combined = box.combined else { throw ObservationBackupError.malformedFile }
@@ -72,9 +74,12 @@ enum ObservationBackup {
             box = try AES.GCM.SealedBox(combined: container.sealedArchive)
             let clear = try AES.GCM.open(box, using: key, authenticating: context)
             let payload = try JSONDecoder().decode(BackupArchive.self, from: clear)
-            guard payload.formatVersion == 1 else { throw ObservationBackupError.unsupportedVersion }
+            guard payload.formatVersion == 1 || payload.formatVersion == 2 else {
+                throw ObservationBackupError.unsupportedVersion
+            }
             let archive = ObservationArchive(
                 observations: payload.observations,
+                medicationPlans: payload.medicationPlans ?? [],
                 processedSourceKeys: Set(payload.processedSourceKeys)
             )
             try validate(archive)
@@ -93,6 +98,7 @@ enum ObservationBackup {
         try validate(existing)
         var result = existing
         let existingByID = Dictionary(uniqueKeysWithValues: existing.observations.map { ($0.id, $0) })
+        let existingPlans = Dictionary(uniqueKeysWithValues: existing.medicationPlans.map { ($0.id, $0) })
         let existingSourceKeys = existing.processedSourceKeys
         for item in incoming.observations {
             if let current = existingByID[item.id] {
@@ -104,6 +110,13 @@ enum ObservationBackup {
                 if existingSourceKeys.contains(key) { continue }
             }
             result.observations.append(item)
+        }
+        for plan in incoming.medicationPlans {
+            if let current = existingPlans[plan.id] {
+                guard current == plan else { throw ObservationBackupError.recordConflict }
+            } else {
+                result.medicationPlans.append(plan)
+            }
         }
         result.processedSourceKeys.formUnion(incoming.processedSourceKeys)
         try validate(result)
@@ -131,7 +144,11 @@ enum ObservationBackup {
     private static func validate(_ archive: ObservationArchive) throws {
         let ids = archive.observations.map(\.id)
         guard Set(ids).count == ids.count else { throw ObservationBackupError.malformedFile }
-        guard archive.observations.allSatisfy(\.hasValidVoiceNote) else {
+        guard archive.observations.allSatisfy({ $0.hasValidVoiceNote && $0.hasValidDetails }) else {
+            throw ObservationBackupError.malformedFile
+        }
+        let planIDs = archive.medicationPlans.map(\.id)
+        guard Set(planIDs).count == planIDs.count, archive.medicationPlans.allSatisfy(\.isValid) else {
             throw ObservationBackupError.malformedFile
         }
         let sourceKeys = archive.observations.compactMap { item -> String? in

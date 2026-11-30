@@ -12,6 +12,7 @@ enum DiaryNoticeTone {
 
 final class DiaryModel: ObservableObject {
     @Published private(set) var observations: [Observation] = []
+    @Published private(set) var medicationPlans: [MedicationPlan] = []
     @Published private(set) var storageError: String?
     @Published var notice: String?
     @Published private(set) var noticeTone: DiaryNoticeTone = .info
@@ -66,6 +67,7 @@ final class DiaryModel: ObservableObject {
         guard UIApplication.shared.isProtectedDataAvailable else {
             service = nil
             observations = []
+            medicationPlans = []
             storageError = "This iPhone is locked. Protected entries remain hidden until it is unlocked."
             return
         }
@@ -81,8 +83,16 @@ final class DiaryModel: ObservableObject {
                 vault = ProtectedObservationVault()
             }
             let loaded = try ObservationService(vault: vault)
+#if DEBUG
+            if uiTestRunID != nil,
+               let fixtureText = ProcessInfo.processInfo.environment["PDBRIDGE_UI_TEST_PERFORMANCE_FIXTURE_COUNT"],
+               let fixtureCount = Int(fixtureText) {
+                try loaded.seedPerformanceFixture(count: fixtureCount)
+            }
+#endif
             service = loaded
             observations = loaded.observations
+            medicationPlans = loaded.medicationPlans
             if loaded.isDeletionPending {
                 storageError = "Deletion is still in progress. No entries are shown. Keep this iPhone unlocked and retry deletion."
                 publishNotice(storageError ?? "Deletion is still in progress.", tone: .error)
@@ -92,6 +102,7 @@ final class DiaryModel: ObservableObject {
         } catch {
             service = nil
             observations = []
+            medicationPlans = []
             storageError = "Protected storage is unavailable. Entries have not been loaded or changed. Unlock this iPhone and reopen the app."
         }
     }
@@ -111,6 +122,7 @@ final class DiaryModel: ObservableObject {
     private func protectedDataWillBecomeUnavailable() {
         service?.protectedDataWillBecomeUnavailable()
         observations = []
+        medicationPlans = []
         lastRemoved = nil
         sensitiveStateGeneration &+= 1
         let message = "This iPhone is locked. Protected entries are hidden until it is unlocked. Watch events are not acknowledged until they can be saved."
@@ -123,6 +135,7 @@ final class DiaryModel: ObservableObject {
             do {
                 try service.protectedDataDidBecomeAvailable()
                 observations = service.observations
+                medicationPlans = service.medicationPlans
                 if service.isDeletionPending {
                     storageError = "Deletion is still in progress. No entries are shown. Keep this iPhone unlocked and retry deletion."
                 } else {
@@ -130,6 +143,7 @@ final class DiaryModel: ObservableObject {
                 }
             } catch {
                 observations = []
+                medicationPlans = []
                 if service.isDeletionPending {
                     storageError = "Deletion is incomplete. No entries are shown. Retry deletion while this iPhone is unlocked."
                 } else {
@@ -156,6 +170,7 @@ final class DiaryModel: ObservableObject {
             do {
                 try service.protectedDataDidBecomeAvailable()
                 observations = service.observations
+                medicationPlans = service.medicationPlans
                 if service.isDeletionPending {
                     storageError = "Deletion is incomplete. No entries are shown. Retry deletion while this iPhone is unlocked."
                     publishNotice(storageError ?? "Deletion is incomplete.", tone: .error)
@@ -165,6 +180,7 @@ final class DiaryModel: ObservableObject {
                 }
             } catch {
                 observations = []
+                medicationPlans = []
                 storageError = service.isDeletionPending
                     ? "Deletion is incomplete. No entries are shown. Retry deletion while this iPhone is unlocked."
                     : "Protected storage remains unavailable. No entries were changed. Try again while this iPhone is unlocked."
@@ -185,22 +201,62 @@ final class DiaryModel: ObservableObject {
         publishNotice(message, tone: tone)
     }
 
-    func addNote(_ text: String) -> Bool {
-        return perform("Note saved on this iPhone.") { _ = try $0.addManual(kind: .note, text: text) }
-    }
-
-    func addVoiceNote(_ attachment: VoiceNoteAttachment) -> Bool {
-        return perform("Voice note saved in the encrypted on-device vault. No transcript was created.") {
-            _ = try $0.addVoiceNote(audioData: attachment.audioData,
-                                    spokenLanguage: attachment.spokenLanguage,
-                                    durationSeconds: attachment.durationSeconds)
+    func addNote(_ text: String, author: Observation.Author = .patient,
+                 context: String? = nil, personalImpact: String? = nil) -> Bool {
+        let details = Observation.Details(author: author, context: context, personalImpact: personalImpact)
+        return perform("Note saved on this iPhone.") {
+            _ = try $0.addManual(kind: .note, text: text, details: details)
         }
     }
 
-    func addQuickEvent(_ kind: Observation.Kind) -> Bool {
+    func addStructuredObservation(kind: Observation.Kind, text: String,
+                                  details: Observation.Details, at date: Date = Date()) -> Bool {
+        return perform("Observation saved in History.") {
+            _ = try $0.addManual(kind: kind, text: text, details: details, at: date)
+        }
+    }
+
+    func addVoiceNote(_ attachment: VoiceNoteAttachment,
+                      author: Observation.Author = .patient) -> Bool {
+        return perform("Voice note saved in the encrypted on-device vault. No transcript was created.") {
+            _ = try $0.addVoiceNote(audioData: attachment.audioData,
+                                    spokenLanguage: attachment.spokenLanguage,
+                                    durationSeconds: attachment.durationSeconds,
+                                    author: author)
+        }
+    }
+
+    func addQuickEvent(_ kind: Observation.Kind, author: Observation.Author = .patient) -> Bool {
         guard let text = NativeBuildCopy.quickEventText(for: kind) else { return false }
         return perform(NativeBuildCopy.quickEventSavedNotice) {
-            _ = try $0.addManual(kind: kind, text: text)
+            _ = try $0.addManual(kind: kind, text: text, details: Observation.Details(author: author))
+        }
+    }
+
+    func saveMedicationPlan(_ plan: MedicationPlan) -> Bool {
+        return perform("Medication schedule saved on this iPhone.") { _ = try $0.saveMedicationPlan(plan) }
+    }
+
+    func removeMedicationPlan(_ id: UUID) -> Bool {
+        return perform("Medication schedule removed. Existing dose history remains in History.") {
+            try $0.removeMedicationPlan(id)
+        }
+    }
+
+    func recordMedicationDose(planID: UUID, slotID: UUID, scheduledAt: Date,
+                              status: MedicationDoseStatus, actionAt: Date = Date()) -> Bool {
+        let success = status == .taken
+            ? "Taken was recorded. This reflects your tap; it does not verify ingestion."
+            : "Skipped was recorded. The dose remains in your history."
+        return perform(success) {
+            _ = try $0.recordMedicationDose(planID: planID, slotID: slotID,
+                                            scheduledAt: scheduledAt, status: status, actionAt: actionAt)
+        }
+    }
+
+    func correctMedicationDose(_ id: UUID, status: MedicationDoseStatus, intakeAt: Date?) -> Bool {
+        return perform("Medication record corrected.") {
+            try $0.correctMedicationDose(id, status: status, intakeAt: intakeAt)
         }
     }
 
@@ -277,14 +333,16 @@ final class DiaryModel: ObservableObject {
         }
         // Clear app-owned references before the durable deletion starts.
         observations = []
+        medicationPlans = []
         lastRemoved = nil
         sensitiveStateGeneration &+= 1
         publishNotice("Deleting local observations. No success will be reported until cleanup finishes.", tone: .info)
         do {
             try service.deleteAll()
             refresh()
+            Task { @MainActor in MedicationScheduleNotificationController.cancelAll() }
             storageError = nil
-            publishNotice("Local observations and their encryption key were deleted. A device-only deletion timestamp remains to reject older queued Watch events. Encrypted backup files saved elsewhere are not affected.", tone: .success)
+            publishNotice("Local observations, medication schedules, dose records, voice notes, and their encryption key were deleted. ParkinKind reminders were asked to cancel. A device-only deletion timestamp remains to reject older queued Watch events. Encrypted backup files saved elsewhere are not affected.", tone: .success)
             return true
         } catch VaultError.deletionIntentUnavailable {
             storageError = "Deletion could not start because its protected request could not be saved. No records were deleted. Retry while this iPhone is unlocked."
@@ -297,7 +355,10 @@ final class DiaryModel: ObservableObject {
         }
     }
 
-    func refresh() { observations = service?.observations ?? [] }
+    func refresh() {
+        observations = service?.observations ?? []
+        medicationPlans = service?.medicationPlans ?? []
+    }
 
     var reportObservations: [Observation] {
         AppointmentReport.selectedEntries(from: observations)
@@ -317,6 +378,10 @@ final class DiaryModel: ObservableObject {
             publishNotice(NativeBuildCopy.emptyNoteError, tone: .error)
         } catch ObservationServiceError.invalidVoiceNote {
             publishNotice("This recording could not be saved. Record a new clip under two minutes.", tone: .error)
+        } catch ObservationServiceError.invalidMedicationPlan {
+            publishNotice("Check the medication name, prescribed dose, schedule times and selected days.", tone: .error)
+        } catch ObservationServiceError.invalidMedicationDose {
+            publishNotice("This medication action could not be recorded. Review the schedule and try again.", tone: .error)
         } catch {
             storageFailure()
         }
@@ -395,6 +460,7 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
     private var interruptionObserver: NSObjectProtocol?
     private var selectedLanguage: VoiceNoteAttachment.SpokenLanguage = .unspecified
     private var sessionOpen = true
+    private var playbackActivationPending = false
 
     override init() {
         super.init()
@@ -500,27 +566,22 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio)
-            try session.setActive(true)
-            let newPlayer = try AVAudioPlayer(data: reviewedRecording.audioData)
-            guard newPlayer.prepareToPlay(), newPlayer.play() else {
-                deactivateAudioSession()
-                status = "Playback could not start. The saved recording was not changed."
-                return
-            }
-            player = newPlayer
-            isPlaying = true
-            status = "Playing the original recording."
-            timer?.invalidate()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard !playbackActivationPending else { return }
+            playbackActivationPending = true
+            status = "Preparing playback."
+            VoiceAudioSession.activate(session) { [weak self] activated, error in
                 Task { @MainActor [weak self] in
-                    guard let self, let player = self.player else { return }
-                    if !player.isPlaying {
-                        self.timer?.invalidate()
-                        self.timer = nil
-                        self.isPlaying = false
-                        self.player = nil
-                        self.status = "Playback finished."
+                    guard let self else { return }
+                    self.playbackActivationPending = false
+                    guard self.sessionOpen else {
+                        VoiceAudioSession.deactivate(session)
+                        return
                     }
+                    guard activated, error == nil else {
+                        self.status = "Playback could not start. The saved recording was not changed."
+                        return
+                    }
+                    self.startReviewedPlayback(reviewedRecording)
                 }
             }
         } catch {
@@ -549,13 +610,38 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
     }
 
     private func startRecorder() {
+        guard !isStarting else { return }
         do {
             let url = try VoiceNoteStaging.newFileURL()
             try Data().write(to: url, options: [.atomic, .completeFileProtection])
             temporaryURL = url
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try session.setActive(true)
+            isStarting = true
+            status = "Preparing the recording. Nothing is being recorded yet."
+            VoiceAudioSession.activate(session) { [weak self] activated, error in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isStarting = false
+                    guard self.sessionOpen, self.temporaryURL == url else {
+                        VoiceNoteStaging.remove(url)
+                        VoiceAudioSession.deactivate(session)
+                        return
+                    }
+                    guard activated, error == nil else {
+                        self.failRecordingSetup(at: url)
+                        return
+                    }
+                    self.finishStartingRecorder(at: url)
+                }
+            }
+        } catch {
+            failRecordingSetup(at: temporaryURL)
+        }
+    }
+
+    private func finishStartingRecorder(at url: URL) {
+        do {
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
                 AVSampleRateKey: 16_000,
@@ -565,9 +651,7 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
             ]
             let newRecorder = try AVAudioRecorder(url: url, settings: settings)
             newRecorder.delegate = self
-            guard newRecorder.record() else {
-                throw ObservationServiceError.invalidVoiceNote
-            }
+            guard newRecorder.record() else { throw ObservationServiceError.invalidVoiceNote }
             recorder = newRecorder
             isRecording = true
             status = "Recording. Tap Stop and review; nothing is saved yet. Maximum two minutes."
@@ -583,13 +667,49 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
                 }
             }
         } catch {
-            recorder = nil
-            isRecording = false
-            temporaryURL.map(VoiceNoteStaging.remove)
-            temporaryURL = nil
-            deactivateAudioSession()
-            status = "Recording could not start. Check microphone access and try again."
+            failRecordingSetup(at: url)
         }
+    }
+
+    private func startReviewedPlayback(_ attachment: VoiceNoteAttachment) {
+        do {
+            let newPlayer = try AVAudioPlayer(data: attachment.audioData)
+            guard newPlayer.prepareToPlay(), newPlayer.play() else {
+                deactivateAudioSession()
+                status = "Playback could not start. The saved recording was not changed."
+                return
+            }
+            player = newPlayer
+            isPlaying = true
+            status = "Playing the original recording."
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, let player = self.player else { return }
+                    if !player.isPlaying {
+                        self.timer?.invalidate()
+                        self.timer = nil
+                        self.isPlaying = false
+                        self.player = nil
+                        self.deactivateAudioSession()
+                        self.status = "Playback finished."
+                    }
+                }
+            }
+        } catch {
+            deactivateAudioSession()
+            status = "Playback could not start. The saved recording was not changed."
+        }
+    }
+
+    private func failRecordingSetup(at url: URL?) {
+        recorder = nil
+        isRecording = false
+        isStarting = false
+        if let url { VoiceNoteStaging.remove(url) }
+        temporaryURL = nil
+        deactivateAudioSession()
+        status = "Recording could not start. Check microphone access and try again."
     }
 
     private func handleInterruption() {
@@ -606,7 +726,7 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
     }
 
     private func deactivateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        VoiceAudioSession.deactivate(AVAudioSession.sharedInstance())
     }
 
     func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
@@ -649,7 +769,7 @@ final class VoiceNotePlaybackController: NSObject, ObservableObject, @preconcurr
     }
 
     private func deactivateAudioSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        VoiceAudioSession.deactivate(AVAudioSession.sharedInstance())
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -667,6 +787,39 @@ final class VoiceNotePlaybackController: NSObject, ObservableObject, @preconcurr
             isPlaying = false
             deactivateAudioSession()
             status = "This recording could not be played."
+        }
+    }
+}
+
+/// AVAudioSession's iOS 27 activation APIs are asynchronous and do not block
+/// the caller. Older supported systems use the synchronous API on a serial
+/// worker queue so audio activation never stalls the main thread.
+private enum VoiceAudioSession {
+    private static let legacyQueue = DispatchQueue(label: "org.parkinsonkind.audio-session")
+
+    static func activate(_ session: AVAudioSession,
+                         completion: @escaping (Bool, Error?) -> Void) {
+        if #available(iOS 27.0, *) {
+            session.activate(options: [], completionHandler: completion)
+        } else {
+            legacyQueue.async {
+                do {
+                    try session.setActive(true)
+                    DispatchQueue.main.async { completion(true, nil) }
+                } catch {
+                    DispatchQueue.main.async { completion(false, error) }
+                }
+            }
+        }
+    }
+
+    static func deactivate(_ session: AVAudioSession) {
+        if #available(iOS 27.0, *) {
+            session.deactivate(options: .notifyOthersOnDeactivation) { _, _ in }
+        } else {
+            legacyQueue.async {
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            }
         }
     }
 }
@@ -783,7 +936,7 @@ final class LocalMedicationReminderController: ObservableObject {
 
     private func scheduleReminder(_ schedule: LocalReminderSchedule) async {
         let content = UNMutableNotificationContent()
-        content.title = "PD Bridge reminder"
+        content.title = "ParkinKind reminder"
         content.body = "A reminder you scheduled is ready."
         content.sound = .default
         let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.dateComponents, repeats: true)
@@ -801,5 +954,270 @@ final class LocalMedicationReminderController: ObservableObject {
             defaults.set(false, forKey: Self.enabledKey)
             status = "iOS did not schedule the reminder. No reminder is active; try again later."
         }
+    }
+}
+
+enum MedicationNotificationAction {
+    static let category = "parkinkind.medication-dose"
+    static let taken = "parkinkind.medication.taken"
+    static let snooze = "parkinkind.medication.snooze"
+    static let skipped = "parkinkind.medication.skipped"
+    static let prefix = "parkinkind.medication."
+}
+
+/// Delivers generic local prompts only. Medication names and doses are never
+/// placed in notification text or payloads. Dismissal has no dose-recording
+/// behavior; only the explicit Taken and Skip actions create diary entries.
+final class MedicationNotificationActionHandler: NSObject, UNUserNotificationCenterDelegate {
+    private weak var model: DiaryModel?
+
+    init(model: DiaryModel) { self.model = model }
+
+    func install() {
+        let actions = [
+            UNNotificationAction(identifier: MedicationNotificationAction.taken, title: "Taken", options: []),
+            UNNotificationAction(identifier: MedicationNotificationAction.snooze, title: "Snooze 10 min", options: []),
+            UNNotificationAction(identifier: MedicationNotificationAction.skipped, title: "Skip", options: [])
+        ]
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: MedicationNotificationAction.category,
+                                   actions: actions, intentIdentifiers: [], options: [])
+        ])
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        guard notification.request.content.categoryIdentifier == MedicationNotificationAction.category else {
+            completionHandler([])
+            return
+        }
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        guard let model,
+              response.notification.request.content.categoryIdentifier == MedicationNotificationAction.category else {
+            completionHandler()
+            return
+        }
+        let info = response.notification.request.content.userInfo
+        guard let planText = info["planID"] as? String, let planID = UUID(uuidString: planText),
+              let slotText = info["slotID"] as? String, let slotID = UUID(uuidString: slotText) else {
+            completionHandler()
+            return
+        }
+        let requestedAction = response.actionIdentifier
+        guard requestedAction == MedicationNotificationAction.taken ||
+                requestedAction == MedicationNotificationAction.skipped ||
+                requestedAction == MedicationNotificationAction.snooze else {
+            // Dismissing the notification or choosing Open never records a dose.
+            completionHandler()
+            return
+        }
+        let scheduledAt = Self.scheduledOccurrence(userInfo: info, plan: model.medicationPlans.first { $0.id == planID },
+                                                   slotID: slotID, now: Date())
+        DispatchQueue.main.async { [weak model] in
+            guard let model else { completionHandler(); return }
+            switch requestedAction {
+            case MedicationNotificationAction.taken:
+                let stored = model.recordMedicationDose(planID: planID, slotID: slotID,
+                                                        scheduledAt: scheduledAt, status: .taken)
+                if !stored {
+                    MedicationScheduleNotificationController.scheduleRetry(
+                        planID: planID, slotID: slotID, scheduledAt: scheduledAt, after: 300
+                    )
+                }
+            case MedicationNotificationAction.skipped:
+                let stored = model.recordMedicationDose(planID: planID, slotID: slotID,
+                                                        scheduledAt: scheduledAt, status: .skipped)
+                if !stored {
+                    MedicationScheduleNotificationController.scheduleRetry(
+                        planID: planID, slotID: slotID, scheduledAt: scheduledAt, after: 300
+                    )
+                }
+            case MedicationNotificationAction.snooze:
+                MedicationScheduleNotificationController.scheduleRetry(
+                    planID: planID, slotID: slotID, scheduledAt: scheduledAt, after: 600
+                )
+            default: break
+            }
+            completionHandler()
+        }
+    }
+
+    private static func scheduledOccurrence(userInfo: [AnyHashable: Any], plan: MedicationPlan?,
+                                            slotID: UUID, now: Date) -> Date {
+        if let interval = userInfo["scheduledAt"] as? TimeInterval { return Date(timeIntervalSince1970: interval) }
+        guard let plan, let slot = plan.scheduleSlots.first(where: { $0.id == slotID }) else { return now }
+        let calendar = Calendar.current
+        guard var day = calendar.date(bySettingHour: slot.hour, minute: slot.minute, second: 0, of: now) else { return now }
+        if day > now { day = calendar.date(byAdding: .day, value: -1, to: day) ?? day }
+        for _ in 0..<7 {
+            if plan.weekdays.contains(calendar.component(.weekday, from: day)) { return day }
+            day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        }
+        return day
+    }
+}
+
+@MainActor
+final class MedicationScheduleNotificationController: ObservableObject {
+    @Published private(set) var status = "Medication reminders are not enabled."
+    @Published private(set) var permissionDenied = false
+
+    private let center: UNUserNotificationCenter
+    private static let requestLimit = 56
+
+    init(center: UNUserNotificationCenter = .current()) { self.center = center }
+
+    func refresh(plans: [MedicationPlan]) {
+        Task { await reconcile(plans: plans, requestPermission: false) }
+    }
+
+    func enable(plans: [MedicationPlan]) {
+        Task { await reconcile(plans: plans, requestPermission: true) }
+    }
+
+    func snooze(planID: UUID, slotID: UUID, scheduledAt: Date, after seconds: TimeInterval = 600) {
+        Task {
+            let settings = await center.notificationSettings()
+            guard settings.authorizationStatus == .authorized ||
+                    settings.authorizationStatus == .provisional ||
+                    settings.authorizationStatus == .ephemeral else {
+                permissionDenied = settings.authorizationStatus == .denied
+                status = permissionDenied
+                    ? "Notifications are off. No snoozed reminder was scheduled; change this in iPhone Settings."
+                    : "Enable reminders with iOS before snoozing. No dose was recorded."
+                return
+            }
+            do {
+                try await center.add(Self.retryRequest(planID: planID, slotID: slotID,
+                                                       scheduledAt: scheduledAt, after: seconds))
+                status = "A reminder was snoozed. No medication dose was recorded."
+            } catch {
+                status = "iOS could not schedule the snoozed reminder. No dose was recorded."
+            }
+        }
+    }
+
+    private func reconcile(plans: [MedicationPlan], requestPermission: Bool) async {
+        if requestPermission {
+            do {
+                let granted = try await center.requestAuthorization(options: [.alert, .sound])
+                guard granted else {
+                    permissionDenied = true
+                    status = "Notifications are off. No medication reminder is scheduled. You can change this in iPhone Settings."
+                    return
+                }
+            } catch {
+                status = "iOS could not enable notifications. No medication reminder is scheduled."
+                return
+            }
+        } else {
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: break
+            case .denied:
+                permissionDenied = true
+                status = "Notifications are off. No medication reminder is scheduled. You can change this in iPhone Settings."
+                return
+            case .notDetermined:
+                status = "Choose Enable reminders to ask iOS for notification permission."
+                return
+            @unknown default:
+                status = "Notification permission status is unavailable. No reminders were changed."
+                return
+            }
+        }
+
+        permissionDenied = false
+        let active = plans.filter(\.isActive)
+        let requests = active.reduce(0) { $0 + $1.scheduleSlots.count * $1.weekdays.count }
+        guard requests <= Self.requestLimit else {
+            status = "Too many reminder times are selected for this device. Reduce the number of times or days; no new schedule was applied."
+            return
+        }
+        let existing = await center.pendingNotificationRequests().filter {
+            $0.identifier.hasPrefix(MedicationNotificationAction.prefix)
+        }
+        await Self.removePendingMedicationRequests(from: center)
+        for plan in active {
+            for slot in plan.scheduleSlots {
+                for weekday in plan.weekdays.sorted() {
+                    guard let reminderTime = slot.time else { continue }
+                    var components = DateComponents()
+                    components.calendar = Calendar.current
+                    components.weekday = weekday
+                    components.hour = reminderTime.hour
+                    components.minute = reminderTime.minute
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+                    let content = Self.content(planID: plan.id, slotID: slot.id,
+                                               hour: slot.hour, minute: slot.minute, weekday: weekday)
+                    let request = UNNotificationRequest(
+                        identifier: Self.baseIdentifier(planID: plan.id, slotID: slot.id, weekday: weekday),
+                        content: content, trigger: trigger
+                    )
+                    do { try await center.add(request) }
+                    catch {
+                        await Self.removePendingMedicationRequests(from: center)
+                        for previousRequest in existing {
+                            try? await center.add(previousRequest)
+                        }
+                        status = "iOS could not apply the complete reminder schedule. Previous reminders were restored where possible; check iPhone Settings."
+                        return
+                    }
+                }
+            }
+        }
+        status = active.isEmpty
+            ? "No active medication schedules. Add a schedule to use reminders."
+            : "Reminders are scheduled for the times you entered. Delivery depends on iOS settings and may be delayed or missed."
+    }
+
+    static func cancelAll() {
+        Task { await removePendingMedicationRequests(from: .current()) }
+    }
+
+    static func scheduleRetry(planID: UUID, slotID: UUID, scheduledAt: Date, after seconds: TimeInterval) {
+        let center = UNUserNotificationCenter.current()
+        center.add(retryRequest(planID: planID, slotID: slotID, scheduledAt: scheduledAt, after: seconds)) { _ in }
+    }
+
+    private static func retryRequest(planID: UUID, slotID: UUID, scheduledAt: Date,
+                                     after seconds: TimeInterval) -> UNNotificationRequest {
+        let identifier = "\(MedicationNotificationAction.prefix)snooze.\(planID.uuidString).\(slotID.uuidString)"
+        let content = UNMutableNotificationContent()
+        content.title = "Medication reminder"
+        content.body = "A reminder you scheduled is ready. Choose an action to record it."
+        content.categoryIdentifier = MedicationNotificationAction.category
+        content.userInfo = ["planID": planID.uuidString, "slotID": slotID.uuidString,
+                            "scheduledAt": scheduledAt.timeIntervalSince1970]
+        return UNNotificationRequest(identifier: identifier, content: content,
+                                     trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(60, seconds), repeats: false))
+    }
+
+    private static func content(planID: UUID, slotID: UUID, hour: Int, minute: Int, weekday: Int) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "Medication reminder"
+        content.body = "A reminder you scheduled is ready. Choose an action to record it."
+        content.categoryIdentifier = MedicationNotificationAction.category
+        content.userInfo = ["planID": planID.uuidString, "slotID": slotID.uuidString,
+                            "hour": hour, "minute": minute, "weekday": weekday]
+        content.sound = .default
+        return content
+    }
+
+    private static func baseIdentifier(planID: UUID, slotID: UUID, weekday: Int) -> String {
+        "\(MedicationNotificationAction.prefix)\(planID.uuidString).\(slotID.uuidString).\(weekday)"
+    }
+
+    private static func removePendingMedicationRequests(from center: UNUserNotificationCenter) async {
+        let requests = await center.pendingNotificationRequests()
+        let ids = requests.map(\.identifier).filter { $0.hasPrefix(MedicationNotificationAction.prefix) }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 }

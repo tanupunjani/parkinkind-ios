@@ -372,6 +372,82 @@ enum VaultIntegration {
         let restoredArchive = try restoreVault.loadArchive()
         precondition(restoredArchive.observations.first { $0.id == voiceID }?.voiceNote?.audioData == syntheticAudioMarker)
 
+        // Medication names, dose text, plans, and user-recorded dose state use
+        // the same encrypted archive and remain available after a fresh load.
+        let medicationDirectory = testRoot.appendingPathComponent("medication", isDirectory: true)
+        let medicationServiceName = serviceName + " medication"
+        let medicationAccount = account + " medication"
+        let medicationVault = ProtectedObservationVault(
+            directoryURL: medicationDirectory,
+            keyService: medicationServiceName,
+            keyAccount: medicationAccount,
+            testKeychainReference: keychain
+        )
+        defer {
+            try? medicationVault.deleteAll()
+            removeTestKeychainItems(service: medicationServiceName, account: medicationAccount, keychain: keychain)
+            try? fileManager.removeItem(at: medicationDirectory)
+        }
+        let medicationSlot = MedicationScheduleSlot(hour: 8, minute: 0)!
+        let medicationPlan = MedicationPlan(
+            name: "Fictional encrypted medication",
+            prescribedDose: "Fictional dose text",
+            scheduleSlots: [medicationSlot], weekdays: Set(1...7)
+        )
+        let medicationService = try ObservationService(vault: medicationVault)
+        try medicationService.saveMedicationPlan(medicationPlan)
+        let doseRecordID = try medicationService.recordMedicationDose(
+            planID: medicationPlan.id,
+            slotID: medicationSlot.id,
+            scheduledAt: stamp,
+            status: .taken,
+            actionAt: stamp.addingTimeInterval(120)
+        )
+        let medicationCiphertextURL = medicationDirectory.appendingPathComponent("observations-v1.bin")
+        let medicationCiphertext = try Data(contentsOf: medicationCiphertextURL)
+        let medicationCiphertextText = String(data: medicationCiphertext, encoding: .utf8) ?? ""
+        precondition(!medicationCiphertextText.contains("Fictional encrypted medication"))
+        precondition(!medicationCiphertextText.contains("Fictional dose text"))
+
+        let medicationAfterRestart = try ObservationService(vault: ProtectedObservationVault(
+            directoryURL: medicationDirectory,
+            keyService: medicationServiceName,
+            keyAccount: medicationAccount,
+            testKeychainReference: keychain
+        ))
+        precondition(medicationAfterRestart.medicationPlans == [medicationPlan])
+        let savedDose = medicationAfterRestart.observations.first { $0.id == doseRecordID }
+        precondition(savedDose?.details.medicationDose?.status == .taken)
+        precondition(savedDose?.details.medicationDose?.intakeAt == stamp.addingTimeInterval(120))
+
+        let medicationBackupPassphrase = "fictional-medication-backup-passphrase"
+        let medicationBackup = try medicationAfterRestart.encryptedBackup(passphrase: medicationBackupPassphrase)
+        let medicationBackupArchive = try ObservationBackup.open(
+            medicationBackup, passphrase: medicationBackupPassphrase
+        )
+        precondition(medicationBackupArchive.medicationPlans == [medicationPlan])
+        precondition(medicationBackupArchive.observations.first { $0.id == doseRecordID }?.details.medicationDose?.status == .taken)
+
+        let medicationRestoreDirectory = testRoot.appendingPathComponent("medication-restore", isDirectory: true)
+        let medicationRestoreService = serviceName + " medication restore"
+        let medicationRestoreAccount = account + " medication restore"
+        let medicationRestoreVault = ProtectedObservationVault(
+            directoryURL: medicationRestoreDirectory,
+            keyService: medicationRestoreService,
+            keyAccount: medicationRestoreAccount,
+            testKeychainReference: keychain
+        )
+        defer {
+            try? medicationRestoreVault.deleteAll()
+            removeTestKeychainItems(service: medicationRestoreService, account: medicationRestoreAccount,
+                                    keychain: keychain)
+            try? fileManager.removeItem(at: medicationRestoreDirectory)
+        }
+        let medicationRestoredService = try ObservationService(vault: medicationRestoreVault)
+        try medicationRestoredService.importEncryptedBackup(medicationBackup, passphrase: medicationBackupPassphrase)
+        precondition(medicationRestoredService.medicationPlans == [medicationPlan])
+        precondition(medicationRestoredService.observations.first { $0.id == doseRecordID }?.details.medicationDose?.status == .taken)
+
         let removedVoice = try restartedService.remove(voiceID)
         precondition(removedVoice.voiceNote?.audioData == syntheticAudioMarker)
         let afterVoiceDeletion = try vault.loadArchive()
@@ -407,6 +483,6 @@ enum VaultIntegration {
         precondition(deletedArchive.processedSourceKeys.isEmpty)
         precondition(!fileManager.fileExists(atPath: archiveURL.path))
         try runDeletionFailureTests(keychain: keychain)
-        print("Encrypted vault integration: AES-GCM round trip, voice-note encryption, backup/restore, deletion/Undo and bounds, tamper rejection, idempotent deletion, dual-marker recovery, interrupted-stage restart, Watch replay rejection and concurrent event blocking passed")
+        print("Encrypted vault integration: AES-GCM round trip, voice and medication encryption, medication plan/dose restart and backup/restore, deletion/Undo and bounds, tamper rejection, idempotent deletion, dual-marker recovery, interrupted-stage restart, Watch replay rejection and concurrent event blocking passed")
     }
 }

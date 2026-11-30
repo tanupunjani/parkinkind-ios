@@ -16,6 +16,7 @@ private struct VaultEnvelope: Codable {
     let schemaVersion: Int
     let observations: [Observation]
     let processedSourceKeys: [String]?
+    let medicationPlans: [MedicationPlan]?
 }
 
 private struct VaultDeletionMarker: Codable {
@@ -317,13 +318,22 @@ final class ProtectedObservationVault: ObservationVault {
             let box = try AES.GCM.SealedBox(combined: encrypted)
             let clear = try AES.GCM.open(box, using: encryptionKey)
             let envelope = try JSONDecoder().decode(VaultEnvelope.self, from: clear)
-            guard envelope.schemaVersion == 1 || envelope.schemaVersion == 2 else { throw VaultError.invalidArchive }
+            guard (1...3).contains(envelope.schemaVersion) else { throw VaultError.invalidArchive }
             guard envelope.schemaVersion != 2 || envelope.processedSourceKeys != nil else {
+                throw VaultError.invalidArchive
+            }
+            guard envelope.schemaVersion != 3 ||
+                (envelope.processedSourceKeys != nil && envelope.medicationPlans != nil) else {
                 throw VaultError.invalidArchive
             }
             let ids = envelope.observations.map(\.id)
             guard Set(ids).count == ids.count else { throw VaultError.invalidArchive }
-            guard envelope.observations.allSatisfy(\.hasValidVoiceNote) else { throw VaultError.invalidArchive }
+            guard envelope.observations.allSatisfy({ $0.hasValidVoiceNote && $0.hasValidDetails }) else {
+                throw VaultError.invalidArchive
+            }
+            let plans = envelope.medicationPlans ?? []
+            guard Set(plans.map(\.id)).count == plans.count,
+                  plans.allSatisfy(\.isValid) else { throw VaultError.invalidArchive }
             let observedKeys = envelope.observations.compactMap { item -> String? in
                 guard let id = item.sourceRecordID else { return nil }
                 return Observation.sourceKey(origin: item.origin, recordID: id)
@@ -335,6 +345,7 @@ final class ProtectedObservationVault: ObservationVault {
             }
             return ObservationArchive(
                 observations: envelope.observations,
+                medicationPlans: plans,
                 processedSourceKeys: Set(storedKeys).union(observedKeys)
             )
         } catch {
@@ -362,7 +373,11 @@ final class ProtectedObservationVault: ObservationVault {
         let observations = archive.observations
         let ids = observations.map(\.id)
         guard Set(ids).count == ids.count else { throw VaultError.invalidArchive }
-        guard observations.allSatisfy(\.hasValidVoiceNote) else { throw VaultError.invalidArchive }
+        guard observations.allSatisfy({ $0.hasValidVoiceNote && $0.hasValidDetails }) else {
+            throw VaultError.invalidArchive
+        }
+        guard Set(archive.medicationPlans.map(\.id)).count == archive.medicationPlans.count,
+              archive.medicationPlans.allSatisfy(\.isValid) else { throw VaultError.invalidArchive }
         let sourceKeys = observations.compactMap { item -> String? in
             guard let recordID = item.sourceRecordID else { return nil }
             return Observation.sourceKey(origin: item.origin, recordID: recordID)
@@ -381,9 +396,10 @@ final class ProtectedObservationVault: ObservationVault {
             throw VaultError.invalidArchive
         }
         let clear = try JSONEncoder().encode(VaultEnvelope(
-            schemaVersion: 2,
+            schemaVersion: 3,
             observations: observations,
-            processedSourceKeys: archive.processedSourceKeys.sorted()
+            processedSourceKeys: archive.processedSourceKeys.sorted(),
+            medicationPlans: archive.medicationPlans
         ))
         guard clear.count <= 32 * 1024 * 1024 else { throw VaultError.invalidArchive }
         let box = try AES.GCM.seal(clear, using: key(createIfMissing: !fileExists))
