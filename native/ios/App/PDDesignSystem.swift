@@ -1,22 +1,38 @@
 import SwiftUI
 
-/// The approved Calm Editorial palette, with the intelligence blue reserved for
-/// local analytics and report actions. Every colour adapts to system appearance.
+/// ParkinKind's Velvet Sunrise palette. Semantic colours adapt to system appearance.
 enum PDColors {
-    static let page = adaptive(0xF7F5EF, dark: 0x101D1C)
-    static let surface = adaptive(0xFFFFFF, dark: 0x1C302D)
-    static let ink = adaptive(0x20332F, dark: 0xF3F7F3)
-    static let teal = adaptive(0x124C47, dark: 0x9AD9C9)
-    static let actionFill = Color(red: 0x12 / 255.0, green: 0x4C / 255.0, blue: 0x47 / 255.0)
+    static let page = adaptive(0xFBF5F4, dark: 0x211923)
+    static let surface = adaptive(0xFFFFFF, dark: 0x302331)
+    static let ink = adaptive(0x342535, dark: 0xFAF2F5)
+    static let teal = adaptive(0x492641, dark: 0xF0BDCF)
+    static let actionFill = Color(red: 0x49 / 255.0, green: 0x26 / 255.0, blue: 0x41 / 255.0)
     static let onAction = Color.white
-    static let jade = adaptive(0x26786D, dark: 0x8BD2C2)
-    static let sage = adaptive(0xDCECE4, dark: 0x294840)
-    static let navy = adaptive(0x142E48, dark: 0xD5E8FF)
-    static let blue = adaptive(0x245BC0, dark: 0x8EB6FF)
-    static let blueFill = adaptive(0x245BC0, dark: 0x315FAF)
-    static let chartSurface = adaptive(0xFFFFFF, dark: 0x1A2D3A)
+    static let jade = adaptive(0x78405E, dark: 0xE3A6A0)
+    static let sage = adaptive(0xF5DFE7, dark: 0x483247)
+    static let navy = adaptive(0x492641, dark: 0xF0BDCF)
+    static let blue = adaptive(0x78405E, dark: 0xE3A6A0)
+    static let blueFill = adaptive(0x78405E, dark: 0x78405E)
+    static let chartSurface = adaptive(0xFFFFFF, dark: 0x302331)
     static let line = Color(uiColor: .separator)
     static let danger = adaptive(0x92342B, dark: 0xFF8576)
+    static let cardGradient = LinearGradient(
+        colors: [surface, sage], startPoint: .topLeading, endPoint: .bottomTrailing
+    )
+    static let brandGradient = LinearGradient(
+        colors: [
+            adaptive(0x492641, dark: 0xF5DFE7),
+            adaptive(0x78405E, dark: 0xE3A6A0),
+            adaptive(0xE3A6A0, dark: 0xF0BDCF)
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+    static let welcomeGradient = LinearGradient(
+        colors: [adaptive(0xFBF5F4, dark: 0x211923), adaptive(0xF5DFE7, dark: 0x483247),
+                 adaptive(0xE3A6A0, dark: 0x78405E)],
+        startPoint: .topLeading, endPoint: .bottomTrailing
+    )
 
     private static func adaptive(_ light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
@@ -69,12 +85,12 @@ struct PDBridgeMark: View {
             ZStack {
                 if tiled {
                     RoundedRectangle(cornerRadius: geometry.size.width * 0.22, style: .continuous)
-                        .fill(PDColors.actionFill)
+                        .fill(PDColors.surface)
                 }
                 PDBridgeArch(secondary: false)
-                    .fill(tiled ? Color.white : PDColors.teal)
+                    .fill(PDColors.brandGradient)
                 PDBridgeArch(secondary: true)
-                    .fill(tiled ? Color(red: 0.62, green: 0.86, blue: 0.77) : PDColors.jade)
+                    .fill(PDColors.brandGradient)
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -95,7 +111,7 @@ struct PDWelcomeLandscape: View {
                                   control2: CGPoint(x: width * 0.53, y: height * 0.68))
                     path.addLine(to: CGPoint(x: width, y: height))
                     path.addLine(to: CGPoint(x: 0, y: height))
-                }.fill(PDColors.sage)
+                }.fill(PDColors.welcomeGradient)
                 Path { path in
                     path.move(to: CGPoint(x: 0, y: height * 0.68))
                     path.addCurve(to: CGPoint(x: width, y: height * 0.37),
@@ -103,7 +119,10 @@ struct PDWelcomeLandscape: View {
                                   control2: CGPoint(x: width * 0.68, y: height * 0.12))
                     path.addLine(to: CGPoint(x: width, y: height))
                     path.addLine(to: CGPoint(x: 0, y: height))
-                }.fill(PDColors.jade.opacity(0.36))
+                }.fill(LinearGradient(
+                    colors: [PDColors.jade.opacity(0.24), PDColors.sage.opacity(0.72)],
+                    startPoint: .topTrailing, endPoint: .bottomLeading
+                ))
             }
         }
         .accessibilityHidden(true)
@@ -129,8 +148,9 @@ struct PDSymptomCard: View {
             .foregroundColor(PDColors.teal)
             .frame(maxWidth: .infinity, minHeight: 84)
             .padding(6)
-            .background(PDColors.sage)
+            .background(PDColors.cardGradient)
             .clipShape(RoundedRectangle(cornerRadius: PDLayout.cardRadius))
+            .shadow(color: PDColors.ink.opacity(0.08), radius: 10, x: 0, y: 4)
             .contentShape(RoundedRectangle(cornerRadius: PDLayout.cardRadius))
         }
         .buttonStyle(.plain)

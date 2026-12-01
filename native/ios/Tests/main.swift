@@ -629,7 +629,7 @@ let factualReport = AppointmentReport.text(
 precondition(factualReport.contains("fall: 1") && factualReport.contains("note: 2"))
 precondition(!factualReport.contains("nearFall:") && !factualReport.contains("pendingReview"))
 precondition(factualReport.contains("Occurred: t\(Int(now.timeIntervalSince1970)) · fall · fictionalWatch"))
-precondition(factualReport.contains("Recorded in PD Bridge: t\(Int(now.addingTimeInterval(3600).timeIntervalSince1970))"))
+precondition(factualReport.contains("Recorded in ParkinKind: t\(Int(now.addingTimeInterval(3600).timeIntervalSince1970))"))
 precondition(factualReport.contains("Source reference: fictional-watch-source-11"))
 precondition(factualReport.contains("Recorded wording: Fictional corrected wording"))
 precondition(factualReport.contains("Originally recorded: Fictional original wording"))
@@ -657,7 +657,7 @@ let manualReport = AppointmentReport.text(
     sourceLabel: { $0.rawValue },
     dateLabel: { "t\(Int($0.timeIntervalSince1970))" }
 )
-precondition(manualReport.contains("Recorded in PD Bridge: t\(Int(manualRecordedAt.timeIntervalSince1970)) · note · manual"))
+precondition(manualReport.contains("Recorded in ParkinKind: t\(Int(manualRecordedAt.timeIntervalSince1970)) · note · manual"))
 precondition(!manualReport.contains("Occurred:"), "A manual note's save timestamp must not be presented as a verified event time")
 precondition(ObservationTimeLabels.secondaryRecorded(for: manualNote, dateLabel: { _ in "unused" }) == nil)
 
@@ -801,4 +801,104 @@ let corrected = restarted.observations.first(where: { $0.id == noteID })!
 precondition(corrected.originalText == original)
 precondition(corrected.previousWording == [original])
 precondition(corrected.savedText == original + " corrected")
-print("Fictional watch delivery, file-backed queue restart/deduplication/acknowledgment/corruption, failure recovery, encrypted backup/merge, and report contracts: passed")
+// Expanded fictional observation fields, authorship, medication schedules,
+// dose logging, correction, appointment filters, and encrypted backup roundtrip.
+let categoryService = try ObservationService(vault: MemoryVault())
+let fictionalDoseSlotAM = MedicationScheduleSlot(hour: 8, minute: 0)!
+let fictionalDoseSlotPM = MedicationScheduleSlot(hour: 20, minute: 0)!
+let fictionalMedicationPlan = MedicationPlan(
+    name: "Fictional medication A", prescribedDose: "User-entered fictional dose",
+    scheduleSlots: [fictionalDoseSlotAM, fictionalDoseSlotPM], weekdays: Set(1...7)
+)
+try categoryService.saveMedicationPlan(fictionalMedicationPlan)
+let scheduledAtAM = now.addingTimeInterval(-3_600)
+let scheduledAtPM = now.addingTimeInterval(-1_800)
+let takenDoseID = try categoryService.recordMedicationDose(
+    planID: fictionalMedicationPlan.id, slotID: fictionalDoseSlotAM.id,
+    scheduledAt: scheduledAtAM, status: .taken, actionAt: now
+)
+let duplicateDoseID = try categoryService.recordMedicationDose(
+    planID: fictionalMedicationPlan.id, slotID: fictionalDoseSlotAM.id,
+    scheduledAt: scheduledAtAM, status: .taken, actionAt: now.addingTimeInterval(30)
+)
+assert(takenDoseID == duplicateDoseID && categoryService.observations.count == 1,
+       "The same scheduled dose occurrence must not create duplicate records")
+let skippedDoseID = try categoryService.recordMedicationDose(
+    planID: fictionalMedicationPlan.id, slotID: fictionalDoseSlotPM.id,
+    scheduledAt: scheduledAtPM, status: .skipped, actionAt: now
+)
+try categoryService.correctMedicationDose(takenDoseID, status: .skipped, intakeAt: nil)
+try categoryService.correctMedicationDose(takenDoseID, status: .taken, intakeAt: now.addingTimeInterval(60))
+let caregiverMoodID = try categoryService.addManual(
+    kind: .mood, text: "Fictional mood note",
+    details: Observation.Details(author: .caregiverAssisted, mood: .calm,
+                                 context: "Fictional context", personalImpact: "Fictional impact"),
+    at: now.addingTimeInterval(-600)
+)
+let customObservationID = try categoryService.addManual(
+    kind: .custom, text: "Fictional custom note",
+    details: Observation.Details(author: .caregiverAssisted, customLabel: "Fictional walk note"), at: now
+)
+let setAsideCustomID = try categoryService.addManual(
+    kind: .custom, text: "Fictional set-aside custom note",
+    details: Observation.Details(customLabel: "Fictional not for this visit"), at: now
+)
+let sleepObservationID = try categoryService.addManual(
+    kind: .sleep, text: "Fictional sleep note",
+    details: Observation.Details(sleepDurationMinutes: 420, sleepQuality: .mixed,
+                                 energyLevel: .medium), at: now
+)
+try categoryService.setIncluded(takenDoseID, included: true)
+try categoryService.setIncluded(caregiverMoodID, included: true)
+try categoryService.setIncluded(customObservationID, included: true)
+try categoryService.setIncluded(sleepObservationID, included: true)
+let categorySnapshot = ObservationAnalyticsService.snapshot(
+    observations: categoryService.observations,
+    in: DateInterval(start: now.addingTimeInterval(-4_000), end: now.addingTimeInterval(1))
+)
+assert(categorySnapshot.categoryCounts.first(where: { $0.category == .medicationExperience })?.count == 2)
+assert(categorySnapshot.categoryCounts.first(where: { $0.category == .moodFeelings })?.count == 1)
+assert(categorySnapshot.categoryCounts.first(where: { $0.category == .sleepEnergy })?.count == 1)
+assert(categorySnapshot.categoryCounts.first(where: { $0.category == .custom })?.count == 2)
+assert(categorySnapshot.medicationTakenCount == 1 && categorySnapshot.medicationSkippedCount == 1)
+assert(categorySnapshot.sleepObservationCount == 1 && categorySnapshot.moodObservationCount == 1)
+let caregiverFiltered = ObservationHistoryQuery.filter(
+    categoryService.observations, query: "Fictional context", category: .moodFeelings,
+    dateWindow: .allTime, now: now.addingTimeInterval(1)
+)
+assert(caregiverFiltered.map(\.id) == [caregiverMoodID],
+       "History search finds caregiver-authored context within its category")
+assert(ObservationSearch.matches(categoryService.observations.first { $0.id == customObservationID }!,
+                                 query: "Fictional walk note", kindLabel: "Custom", sourceLabel: "Manual"))
+let reportRange = DateInterval(start: now.addingTimeInterval(-900), end: now.addingTimeInterval(1))
+let filteredAppointment = AppointmentReport.filteredEntries(
+    from: categoryService.observations, recordedIn: reportRange, category: .moodFeelings
+)
+assert(filteredAppointment.map(\.id) == [caregiverMoodID],
+       "Appointment date and category filters use saved time and retain only selected matches")
+assert(AppointmentReport.availableEntries(from: categoryService.observations,
+                                          recordedIn: reportRange, category: .custom).map(\.id) == [setAsideCustomID],
+       "Filtered available entries remain set aside and are not implicitly selected")
+let expandedReport = AppointmentReport.text(
+    from: categoryService.observations, kindLabel: { $0.rawValue }, sourceLabel: { $0.rawValue },
+    dateLabel: { "fictional-\(Int($0.timeIntervalSince1970))" }
+)
+assert(expandedReport.contains("Recorded by: Caregiver-assisted"))
+assert(expandedReport.contains("Custom observation label: Fictional walk note"))
+assert(expandedReport.contains("prescribed dose as entered: User-entered fictional dose"))
+assert(expandedReport.contains("Schedule time: fictional-\(Int(scheduledAtAM.timeIntervalSince1970))"))
+assert(expandedReport.contains("User-recorded intake time: fictional-\(Int(now.addingTimeInterval(60).timeIntervalSince1970))"))
+assert(expandedReport.contains("Self-reported sleep duration: 7 h 0 min"))
+assert(!expandedReport.contains("Fictional not for this visit"), "Set-aside entries stay out of reports")
+let categoryBackupPassphrase = "fictional-category-backup-2026"
+let categoryBackup = try ObservationBackup.seal(
+    ObservationArchive(observations: categoryService.observations,
+                       medicationPlans: categoryService.medicationPlans, processedSourceKeys: []),
+    passphrase: categoryBackupPassphrase
+)
+let restoredCategoryBackup = try ObservationBackup.open(categoryBackup, passphrase: categoryBackupPassphrase)
+assert(restoredCategoryBackup.medicationPlans == [fictionalMedicationPlan])
+assert(restoredCategoryBackup.observations.first { $0.id == skippedDoseID }?.details.medicationDose?.status == .skipped)
+assert(restoredCategoryBackup.observations.first { $0.id == caregiverMoodID }?.details.author == .caregiverAssisted)
+
+print("Fictional watch delivery, encrypted backup, expanded categories, medication schedules, dose status, report filters, and recovery contracts: passed")

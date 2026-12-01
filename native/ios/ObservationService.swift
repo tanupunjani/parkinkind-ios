@@ -4,6 +4,8 @@ enum ObservationServiceError: Error {
     case missing, pending, emptyText, deletionInProgress, watchPausedAfterDeletion, staleWatchEvent
     case protectedDataUnavailable
     case invalidVoiceNote
+    case invalidMedicationPlan
+    case invalidMedicationDose
 }
 
 enum WatchReceipt: Equatable { case inserted(UUID), duplicate }
@@ -29,6 +31,40 @@ final class ObservationService {
             self.deletionPending = true
         }
     }
+
+#if DEBUG
+    /// Populates only a run-scoped UI-test vault with fictional records so
+    /// startup and screen responsiveness can be checked at realistic sizes.
+    /// Release builds do not contain this fixture path.
+    func seedPerformanceFixture(count: Int) throws {
+        guard (1...5_000).contains(count) else { return }
+        let generation = try beginMutation()
+        lock.lock(); defer { lock.unlock() }
+        try validateMutation(generation)
+        guard archive.observations.isEmpty, archive.medicationPlans.isEmpty else { return }
+
+        let kinds: [Observation.Kind] = [
+            .tremor, .stiffness, .slowness, .fall, .nearFall, .freezing,
+            .onState, .offState, .sleep, .fatigue, .mood, .pain, .dizziness,
+            .digestion, .bladder, .speech, .drooling, .swallowing, .memory,
+            .concentration, .exercise, .rehabilitation, .custom
+        ]
+        let now = Date()
+        let fixtures = (0..<count).map { index -> Observation in
+            let occurredAt = now.addingTimeInterval(-Double((index * 937) % 2_592_000))
+            let text = String(format: "Fictional performance fixture %05d.", index)
+            return Observation(
+                id: UUID(), kind: kinds[index % kinds.count],
+                originalText: text, savedText: text,
+                occurredAt: occurredAt, recordedAt: occurredAt.addingTimeInterval(300),
+                origin: .manual, sourceRecordID: nil, confirmation: .userConfirmed,
+                previousWording: [], includeInAppointment: index.isMultiple(of: max(1, count / 20)),
+                details: Observation.Details(author: index.isMultiple(of: 7) ? .caregiverAssisted : .patient)
+            )
+        }
+        try changeLocked(intent: .explicitUserAction) { $0.observations = fixtures }
+    }
+#endif
 
     var isDeletionPending: Bool {
         lock.lock(); defer { lock.unlock() }
@@ -72,6 +108,11 @@ final class ObservationService {
         return AppointmentReport.orderedEntries(from: archive.observations)
     }
 
+    var medicationPlans: [MedicationPlan] {
+        lock.lock(); defer { lock.unlock() }
+        return archive.medicationPlans.sorted { $0.createdAt < $1.createdAt }
+    }
+
     var reportObservations: [Observation] {
         return AppointmentReport.selectedEntries(from: observations)
     }
@@ -110,21 +151,109 @@ final class ObservationService {
     }
 
     @discardableResult
-    func addManual(kind: Observation.Kind, text: String, at date: Date = Date()) throws -> UUID {
+    func addManual(kind: Observation.Kind, text: String, details: Observation.Details = Observation.Details(),
+                   at date: Date = Date()) throws -> UUID {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ObservationServiceError.emptyText
         }
+        guard details.isValid, kind != .medication else { throw ObservationServiceError.invalidMedicationDose }
         let observation = Observation(id: UUID(), kind: kind, originalText: text,
             savedText: text, occurredAt: date, recordedAt: date, origin: .manual,
-            sourceRecordID: nil, confirmation: .userConfirmed, previousWording: [])
+            sourceRecordID: nil, confirmation: .userConfirmed, previousWording: [], details: details)
         try change(intent: .explicitUserAction) { $0.observations.append(observation) }
         return observation.id
+    }
+
+    @discardableResult
+    func saveMedicationPlan(_ plan: MedicationPlan) throws -> UUID {
+        guard plan.isValid else { throw ObservationServiceError.invalidMedicationPlan }
+        try change(intent: .explicitUserAction) { archive in
+            if let index = archive.medicationPlans.firstIndex(where: { $0.id == plan.id }) {
+                archive.medicationPlans[index] = plan
+            } else {
+                archive.medicationPlans.append(plan)
+            }
+        }
+        return plan.id
+    }
+
+    func removeMedicationPlan(_ id: UUID) throws {
+        try change(intent: .explicitUserAction) { archive in
+            guard archive.medicationPlans.contains(where: { $0.id == id }) else {
+                throw ObservationServiceError.missing
+            }
+            archive.medicationPlans.removeAll { $0.id == id }
+        }
+    }
+
+    /// Records a dose only after the person chooses Taken or Skip. An existing
+    /// log for the same medication schedule occurrence is returned unchanged.
+    @discardableResult
+    func recordMedicationDose(planID: UUID, slotID: UUID, scheduledAt: Date,
+                              status: MedicationDoseStatus, actionAt: Date = Date()) throws -> UUID {
+        let generation = try beginMutation()
+        lock.lock(); defer { lock.unlock() }
+        try validateMutation(generation)
+        guard protectedDataAvailable else { throw ObservationServiceError.protectedDataUnavailable }
+        guard !deletionPending else { throw ObservationServiceError.deletionInProgress }
+        guard let plan = archive.medicationPlans.first(where: { $0.id == planID }),
+              plan.scheduleSlots.contains(where: { $0.id == slotID }) else {
+            throw ObservationServiceError.invalidMedicationDose
+        }
+        if let existing = archive.observations.first(where: {
+            guard let dose = $0.details.medicationDose else { return false }
+            return dose.planID == planID && dose.slotID == slotID && dose.scheduledAt == scheduledAt
+        }) { return existing.id }
+        let dose = MedicationDoseDetails(
+            planID: plan.id,
+            slotID: slotID,
+            medicationName: plan.name,
+            prescribedDose: plan.prescribedDose,
+            status: status,
+            scheduledAt: scheduledAt,
+            intakeAt: status == .taken ? actionAt : nil
+        )
+        guard dose.isValid else { throw ObservationServiceError.invalidMedicationDose }
+        let wording = Self.medicationWording(dose)
+        let observation = Observation(
+            id: UUID(), kind: .medication, originalText: wording, savedText: wording,
+            occurredAt: scheduledAt, recordedAt: actionAt, origin: .manual,
+            sourceRecordID: nil, confirmation: .userConfirmed, previousWording: [],
+            details: Observation.Details(medicationDose: dose)
+        )
+        try changeLocked(intent: .explicitUserAction) { $0.observations.append(observation) }
+        return observation.id
+    }
+
+    func correctMedicationDose(_ id: UUID, status: MedicationDoseStatus, intakeAt: Date?) throws {
+        try update(id) { item in
+            guard item.kind == .medication, var dose = item.details.medicationDose else {
+                throw ObservationServiceError.invalidMedicationDose
+            }
+            dose.status = status
+            dose.intakeAt = status == .taken ? (intakeAt ?? Date()) : nil
+            guard dose.isValid else { throw ObservationServiceError.invalidMedicationDose }
+            let corrected = Self.medicationWording(dose)
+            if corrected != item.savedText {
+                item.previousWording.append(item.savedText)
+                item.savedText = corrected
+            }
+            item.details.medicationDose = dose
+        }
+    }
+
+    private static func medicationWording(_ dose: MedicationDoseDetails) -> String {
+        switch dose.status {
+        case .taken: return "Taken: \(dose.medicationName) · \(dose.prescribedDose)"
+        case .skipped: return "Skipped: \(dose.medicationName) · \(dose.prescribedDose)"
+        }
     }
 
     @discardableResult
     func addVoiceNote(audioData: Data,
                       spokenLanguage: VoiceNoteAttachment.SpokenLanguage,
                       durationSeconds: TimeInterval,
+                      author: Observation.Author = .patient,
                       at date: Date = Date()) throws -> UUID {
         let attachment = try VoiceNoteAttachment(audioData: audioData,
                                                  spokenLanguage: spokenLanguage,
@@ -133,7 +262,7 @@ final class ObservationService {
         let observation = Observation(id: UUID(), kind: .note, originalText: label,
             savedText: label, occurredAt: date, recordedAt: date, origin: .manual,
             sourceRecordID: nil, confirmation: .userConfirmed, previousWording: [],
-            voiceNote: attachment)
+            voiceNote: attachment, details: Observation.Details(author: author))
         try change(intent: .explicitUserAction) { $0.observations.append(observation) }
         return observation.id
     }

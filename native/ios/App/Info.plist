@@ -21,7 +21,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record and review an optional voice note before saving it in PD Bridge’s encrypted on-device vault. It is not transcribed or uploaded.</string>
+	<string>Record and review an optional voice note before saving it in ParkinKind’s encrypted on-device vault. It is not transcribed or uploaded.</string>
 	<key>PDBridgePrivacyPolicyURL</key>
 	<string>$(PRIVACY_POLICY_URL)</string>
 	<key>UIFileSharingEnabled</key>

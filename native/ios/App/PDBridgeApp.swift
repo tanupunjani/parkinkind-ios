@@ -5,10 +5,19 @@ final class PDBridgeAppDelegate: NSObject, UIApplicationDelegate {
     // Evaluate before DiaryModel opens the vault. Existing diaries and saved
     // preferences predate the welcome marker and must open directly to Home.
     let showWelcomeAtLaunch = WelcomeGate.shouldShowAtLaunch()
-    let diary = DiaryModel()
+    let diary: DiaryModel
+    private let medicationActionHandler: MedicationNotificationActionHandler
+
+    override init() {
+        let model = DiaryModel()
+        diary = model
+        medicationActionHandler = MedicationNotificationActionHandler(model: model)
+        super.init()
+    }
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        medicationActionHandler.install()
 #if PD_BRIDGE_SYNTHETIC_BUILD
         diary.startWatch()
 #endif

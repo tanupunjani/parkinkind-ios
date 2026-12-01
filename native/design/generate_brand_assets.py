@@ -41,9 +41,9 @@ def render(background, outer, inner, path):
 
 
 app = ROOT / "ios/App/Assets.xcassets"
-render("#124C47", "#FFFFFF", "#9EDBC5", app / "AppIcon.appiconset/AppIcon.png")
-render((0, 0, 0, 0), "#124C47", "#26786D", app / "BrandMark.imageset/BrandMark.png")
-render("#124C47", "#FFFFFF", "#9EDBC5",
+render("#492641", "#FFFFFF", "#E3A6A0", app / "AppIcon.appiconset/AppIcon.png")
+render((0, 0, 0, 0), "#492641", "#78405E", app / "BrandMark.imageset/BrandMark.png")
+render("#492641", "#FFFFFF", "#E3A6A0",
        ROOT / "watch/Assets.xcassets/AppIcon.appiconset/AppIcon.png")
 launch = Image.open(app / "BrandMark.imageset/BrandMark.png")
 for scale in (1, 2, 3):

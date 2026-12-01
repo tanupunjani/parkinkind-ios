@@ -20,12 +20,12 @@ enum NativeBuildCopy {
     static let talkDemoAvailable = true
     static let watchDemoAvailable = true
     static let watchEventSavedNotice: String? = "Fictional watch event saved on this iPhone. Review it in History."
-    static let privacyNotice = "This synthetic build is for fictional data only. Observations and voice recordings stay in this app’s encrypted on-device vault. Voice recordings are not transcribed or uploaded; a short protected temporary file is removed after review, and abandoned staging files are cleaned up on the next app start. Reminder preferences are stored locally; no medication names or doses are collected. There are no accounts, cloud sync, analytics, HealthKit access, network requests, or third-party services. Encrypted backups include saved audio notes, but not reminder settings. For a caregiver call, you type a name and number in Help, review them in PD Bridge, then tap Open Phone yourself. Those details stay only temporarily in the Help screen and are not saved by PD Bridge; Phone may ask for another confirmation. PD Bridge does not call anyone automatically, share location, or monitor emergencies. The fictional Watch demonstration sends only its fixed test event ID and time through Apple WatchConnectivity. A device-only deletion timestamp remains after clearing entries so older queued Watch events cannot restore them."
+    static let privacyNotice = "This synthetic build is for fictional data only. Observations, caregiver authorship, medication schedules and dose logs, and voice recordings stay in this app’s encrypted on-device vault. Voice recordings are not transcribed or uploaded; a short protected temporary file is removed after review, and abandoned staging files are cleaned up on the next app start. The separate daily journal reminder is generic. Medication schedule notifications also use generic text and opaque identifiers; neither notification includes a medication name or dose. There are no accounts, cloud sync, analytics, HealthKit access, network requests, or third-party services. Encrypted backups include saved audio, medication schedules, and dose logs, but not interface preferences or notification permission. For a caregiver call, you type a name and number in Help, review them in ParkinKind, then tap Open Phone yourself. Those details stay only temporarily in the Help screen and are not saved by ParkinKind; Phone may ask for another confirmation. ParkinKind does not call anyone automatically, share location, or monitor emergencies. The fictional Watch demonstration sends only its fixed test event ID and time through Apple WatchConnectivity. A device-only deletion timestamp remains after clearing entries so older queued Watch events cannot restore them."
 #else
     static let demoWarning: String? = nil
     static let homeIntro = "Record an observation in your own words and review saved entries before an appointment."
     static let quickEventsHeading = "Quick events"
-    static let quickEventsDescription = "Save a manual event with one tap. PD Bridge does not detect events automatically."
+    static let quickEventsDescription = "Save a manual event with one tap. ParkinKind does not detect events automatically."
     static let quickEventHint = "Records this event manually. It does not detect falls or movement."
     static let quickEventSavedNotice = "Manual event saved on this iPhone."
     static let historyEmpty = "Write a note on Home or record a manual event. Your entries stay on this iPhone."
@@ -38,7 +38,7 @@ enum NativeBuildCopy {
     static let talkDemoAvailable = false
     static let watchDemoAvailable = false
     static let watchEventSavedNotice: String? = nil
-    static let privacyNotice = "Your saved observations and optional voice recordings are stored in encrypted files in PD Bridge’s private on-device vault. The vault files are excluded from iPhone and iCloud device backups. Its encryption key is kept in this iPhone’s device-only Keychain and is available only while the device is unlocked. If the iPhone is lost or erased and you do not have a usable encrypted export, the diary cannot be recovered. Voice notes are recorded only after you start recording; audio is not transcribed or uploaded. Temporary audio is protected and removed after review or on a later app start if abandoned. App preferences such as interface language, Comfort Mode, and the generic reminder time are stored separately in iOS app settings and may be included in a device backup. Reminders contain no medication name or dose; delivery can be delayed or missed. PD Bridge has no account, hosted diary, analytics, advertising, external AI, HealthKit access, or automatic fall detection. Encrypted exports are created only when you choose Export and are saved through the Files provider you select; that provider may sync the encrypted file. PD Bridge cannot remove exported copies. Delete one entry in History, or delete the local diary in Settings. Local deletion does not promise physical overwriting of flash storage. Help details are entered temporarily, are not saved by PD Bridge, and open Phone only after you tap Open Phone. PD Bridge does not share location, call automatically, monitor emergencies, diagnose, or recommend treatment."
+    static let privacyNotice = "Your saved observations, caregiver authorship, user-entered medication schedules and dose logs, and optional voice recordings are stored in encrypted files in ParkinKind’s private on-device vault. The vault files are excluded from iPhone and iCloud device backups. Its encryption key is kept in this iPhone’s device-only Keychain and is available only while the device is unlocked. If the iPhone is lost or erased and you do not have a usable encrypted export, the diary may be unrecoverable. Voice notes are recorded only after you start recording; audio is not transcribed or uploaded. Temporary audio is protected and removed after review or on a later app start if abandoned. Interface preferences are stored separately in iOS app settings and may be included in a device backup. The daily journal reminder and user-configured medication schedule reminders use generic text without medication names or doses. A Taken or Skip choice records the user’s action; it does not verify ingestion or adherence. Delivery can be delayed or missed. ParkinKind has no account, hosted diary, analytics, advertising, external AI, HealthKit access, or automatic fall detection. Encrypted exports are created only when you choose Export and include saved audio, medication schedules, dose records, and observations; interface preferences and notification permission are not included. The Files provider you select may sync the encrypted file, and ParkinKind cannot remove exported copies. Delete one entry in History, or delete local diary data in Settings. Local deletion does not promise physical overwriting of flash storage. Help details are entered temporarily, are not saved by ParkinKind, and open Phone only after you tap Open Phone. ParkinKind does not share location, call automatically, monitor emergencies, diagnose, recommend treatment, or calculate doses."
 #endif
 
     static func quickEventText(for kind: Observation.Kind) -> String? {
@@ -97,6 +97,7 @@ enum NativeStrings {
     private static let drafts: [NativeLanguage: [String: String]] = [
         .gujarati: [
             "Home": "ઘર", "Track": "ટ્રેક", "Today": "આજ", "History": "ઇતિહાસ", "Insights": "માહિતી", "Visits": "મુલાકાતો", "Appointment": "મુલાકાતની તૈયારી", "Plan": "યોજના",
+            "What would you like to do today?": "આજે તમે શું કરવા માગો છો?", "Log a symptom": "લક્ષણ નોંધો", "Medication": "દવા", "Voice note": "અવાજની નોંધ", "Sleep and mood": "ઊંઘ અને મનોદશા", "Recent activity": "તાજેતરની પ્રવૃત્તિ", "Help and caregiver support": "મદદ અને સંભાળક સહાય",
             "Settings": "સેટિંગ્સ", "Write a note": "નોંધ લખો", "Fictional quick events": "કાલ્પનિક ઝડપી ઘટનાઓ", "Quick events": "ઝડપી ઘટનાઓ",
             "Log an event": "ઘટના નોંધો", "Quick event shortcuts": "ઝડપી ઘટના વિકલ્પો", "Open Insights": "માહિતી જુઓ",
             "View full History": "સંપૂર્ણ ઇતિહાસ જુઓ", "Recent events": "તાજેતરની ઘટનાઓ", "Prepare an appointment list": "મુલાકાત માટે યાદી તૈયાર કરો",
@@ -122,6 +123,7 @@ enum NativeStrings {
         ],
         .hindi: [
             "Home": "होम", "Track": "ट्रैक", "Today": "आज", "History": "इतिहास", "Insights": "जानकारी", "Visits": "मुलाक़ातें", "Appointment": "मुलाक़ात की तैयारी", "Plan": "योजना",
+            "What would you like to do today?": "आज आप क्या करना चाहेंगे?", "Log a symptom": "लक्षण दर्ज करें", "Medication": "दवा", "Voice note": "वॉइस नोट", "Sleep and mood": "नींद और मनोदशा", "Recent activity": "हाल की गतिविधि", "Help and caregiver support": "मदद और देखभालकर्ता सहायता",
             "Settings": "सेटिंग्स", "Write a note": "नोट लिखें", "Fictional quick events": "काल्पनिक त्वरित घटनाएँ", "Quick events": "त्वरित घटनाएँ",
             "Log an event": "घटना दर्ज करें", "Quick event shortcuts": "त्वरित घटना शॉर्टकट", "Open Insights": "जानकारी देखें",
             "View full History": "पूरा इतिहास देखें", "Recent events": "हाल की घटनाएँ", "Prepare an appointment list": "मुलाक़ात की सूची तैयार करें",
@@ -147,6 +149,7 @@ enum NativeStrings {
         ],
         .urdu: [
             "Home": "ہوم", "Track": "ٹریک", "Today": "آج", "History": "تاریخ", "Insights": "معلومات", "Visits": "ملاقاتیں", "Appointment": "ملاقات کی تیاری", "Plan": "منصوبہ",
+            "What would you like to do today?": "آج آپ کیا کرنا چاہیں گے؟", "Log a symptom": "علامت درج کریں", "Medication": "ادویات", "Voice note": "آواز کا نوٹ", "Sleep and mood": "نیند اور مزاج", "Recent activity": "حالیہ سرگرمی", "Help and caregiver support": "مدد اور نگہداشت کرنے والے کی معاونت",
             "Settings": "ترتیبات", "Write a note": "نوٹ لکھیں", "Fictional quick events": "فرضی فوری واقعات", "Quick events": "فوری واقعات",
             "Log an event": "واقعہ درج کریں", "Quick event shortcuts": "فوری واقعے کے شارٹ کٹس", "Open Insights": "معلومات دیکھیں",
             "View full History": "مکمل تاریخ دیکھیں", "Recent events": "حالیہ واقعات", "Prepare an appointment list": "ملاقات کی فہرست تیار کریں",
@@ -189,7 +192,40 @@ enum NativeStrings {
         case .movement: return "Movement"
         case .otherSymptom: return "Other symptom"
         case .note: return "Note"
+        case .stiffness: return "Stiffness"
+        case .slowness: return "Slowness"
+        case .dyskinesia: return "Dyskinesia"
+        case .dystonia: return "Dystonia"
+        case .balanceDifficulty: return "Balance difficulty"
+        case .onState: return "Self-reported ON"
+        case .offState: return "Self-reported OFF"
+        case .wearingOff: return "Self-reported wearing-off"
+        case .medicationNotSure: return "Medication state: not sure"
+        case .medication: return "Medication record"
+        case .sleep: return "Sleep"
+        case .fatigue: return "Fatigue"
+        case .energy: return "Energy"
+        case .mood: return "Mood and feelings"
+        case .pain: return "Pain or discomfort"
+        case .dizziness: return "Dizziness"
+        case .digestion: return "Digestion or bowel observation"
+        case .bladder: return "Bladder observation"
+        case .speech: return "Speech"
+        case .drooling: return "Drooling"
+        case .swallowing: return "Swallowing"
+        case .memory: return "Memory"
+        case .concentration: return "Concentration"
+        case .exercise: return "Exercise"
+        case .rehabilitation: return "Rehabilitation activity"
+        case .custom: return "Custom observation"
         }
+    }
+
+    static func categoryTitle(_ category: Observation.Category, languageCode: String) -> String {
+        let key = "category.\(category.rawValue)"
+        let translated = text(key, languageCode: languageCode)
+        if translated != key { return translated }
+        return category.title
     }
 }
 

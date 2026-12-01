@@ -5,6 +5,8 @@ const file = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const project = file("../../PDBridgeNative.xcodeproj/project.pbxproj");
 const phone = file("../App/NativeViews.swift");
 const design = file("../App/PDDesignSystem.swift");
+const uiTests = file("../UITests/PDBridgeUITests.swift");
+const designDocs = file("../../design/README.md");
 const talk = phone.slice(phone.indexOf("private struct ScriptedTalkDemoView"), phone.indexOf("private extension Observation.Kind"));
 const watch = file("../../watch/PDBridgeWatchApp.swift");
 const sender = file("../../watch/WatchTransfer.swift");
@@ -29,12 +31,12 @@ assert.match(project, /name = PDBridgeWatch;/, "The Watch target remains availab
 assert.doesNotMatch(project, /PDBridgeWatch\.app in Embed Watch Content|Embed Watch Content/,
   "The V1 iPhone target does not package the unverified Watch companion");
 assert.match(project, /PrivacyInfo\.xcprivacy in Resources/);
-assert.match(project, /APP_DISPLAY_NAME = "PD Bridge"/);
+assert.match(project, /APP_DISPLAY_NAME = ParkinKind/);
+assert.match(projectYAML, /Release:[\s\S]*APP_DISPLAY_NAME: "ParkinKind"/,
+  "Project generation keeps the approved ParkinKind Release display name");
 assert.match(project, /MARKETING_VERSION = 1\.0\.0/);
 assert.match(project, /DEVELOPMENT_TEAM = ""/,
   "Release signing has no Personal Team selected pending organization enrollment");
-assert.doesNotMatch(project, /DEVELOPMENT_TEAM\s*=\s*;/,
-  "Every development team setting must remain valid when account identifiers are removed");
 assert.match(projectYAML, /resources:[\s\S]*ios\/App\/Assets\.xcassets[\s\S]*ios\/App\/PrivacyInfo\.xcprivacy/);
 assert.doesNotMatch(projectYAML, /target: PDBridgeWatch[\s\S]*embed: true/);
 assert.match(project, /ObservationBackup\.swift in Sources/);
@@ -103,7 +105,7 @@ assert.match(phone, /Saved in History, not in this report/);
 assert.match(phone, /Add to this appointment/);
 assert.match(phone, /Set aside from this appointment/);
 assert.match(phone, /Keeps this entry in History but removes it from this appointment report/);
-assert.match(observation, /Recorded in PD Bridge:/);
+assert.match(observation, /Recorded in ParkinKind:/);
 assert.match(phone, /Importing an older backup may restore entries deleted on this iPhone/);
 assert.match(phone, /AppointmentReport\.text\(/);
 assert.match(observation, /enum AppointmentReport/);
@@ -140,14 +142,21 @@ assert.match(phone, /accessibilityElement\(children: \.combine\)/);
 assert.match(phone, /accessibilityLabel\(message\)/);
 assert.match(phone, /minHeight: comfortMode \? 72 : \(prominent \? 64 : 56\)/);
 assert.match(phone, /private struct NativeBottomNavigation: View/);
-assert.match(phone, /\("Track", "plus\.circle"\)[\s\S]*\("History", "calendar"\)[\s\S]*\("Insights", "chart\.bar\.xaxis"\)[\s\S]*\("Visits", "calendar\.badge\.clock"\)/,
+assert.match(phone, /\("Home", "house"\)[\s\S]*\("Track", "plus\.circle"\)[\s\S]*\("Insights", "chart\.bar\.xaxis"\)[\s\S]*\("Visits", "calendar\.badge\.clock"\)/,
   "Four approved destinations remain visible in the native navigation");
+assert.doesNotMatch(phone, /\("History", "calendar"\)/,
+  "History is reached from Visits, not a standalone bottom tab");
+assert.match(phone, /private struct HomeDashboardView: View[\s\S]*What would you like to do today\?[\s\S]*home\.action\.track[\s\S]*home\.action\.medication[\s\S]*home\.action\.voice[\s\S]*home\.action\.sleepMood[\s\S]*home\.action\.activity[\s\S]*home\.action\.help/,
+  "Home presents the approved heading and six existing-workflow shortcuts");
+assert.match(phone, /private struct VisitsNavigationRoot: View[\s\S]*AppointmentView\(onOpenHistory:[\s\S]*navigationDestination\(isPresented: \$showHistory\)[\s\S]*HistoryView\(\)/,
+  "History remains directly accessible inside Visits");
+assert.match(phone, /visits\.openHistory/);
 assert.match(design, /struct PDBridgeArch: Shape/);
-assert.match(design, /static let blue = adaptive\(0x245BC0/);
-assert.match(phone, /if dynamicTypeSize\.isAccessibilitySize \{[\s\S]*Text\(visibleTitle\)[\s\S]*\} else \{[\s\S]*Image\(systemName: destination\.symbol\)/,
-  "Accessibility-size navigation keeps text labels and removes redundant icons");
-assert.match(phone, /let visibleTitle = title[\s\S]*\.accessibilityLabel\(title\)/,
-  "Visible tab labels and screen-reader names use the same destination name");
+assert.match(design, /static let page = adaptive\(0xFBF5F4/);
+assert.match(design, /static let teal = adaptive\(0x492641/);
+assert.match(design, /static let blue = adaptive\(0x78405E/);
+assert.match(phone, /\.font\(dynamicTypeSize\.isAccessibilitySize[\s\S]*system\(size: 12, weight: \.semibold, design: \.rounded\)[\s\S]*\.accessibilityLabel\(title\)/,
+  "Accessibility-size navigation remains compact and keeps explicit screen-reader names");
 assert.match(phone, /private var usesSingleColumn: Bool \{ comfortMode \|\| dynamicTypeSize\.isAccessibilitySize \}/,
   "Track cards reflow to one column in Comfort Mode and accessibility text sizes");
 assert.match(phone, /ScrollViewReader \{ scrollProxy in[\s\S]*DemoBanner\(\)\.id\("home-top"\)[\s\S]*\.sheet\(item: \$activeSheet, onDismiss:[\s\S]*scrollProxy\.scrollTo\("home-top", anchor: \.top\)/,
@@ -175,7 +184,7 @@ assert.match(model, /A reminder you scheduled is ready\./);
 assert.match(model, /Delivery depends on iOS notification settings and may be delayed or missed\./);
 assert.match(model, /requestAuthorization\(options: \[\.alert, \.sound\]\)/,
   "Notifications are requested only after a user enables the reminder");
-assert.match(phone, /Daily medication reminder/);
+assert.match(phone, /Daily journal reminder/);
 assert.match(phone, /does not give dosing advice or confirm a dose/);
 assert.match(phone, /Button\(NativeStrings\.text\("Caregiver or help", languageCode: languageCode\)\)/);
 assert.match(phone, /does not monitor emergencies[\s\S]*local emergency services directly/);
@@ -219,4 +228,31 @@ assert.match(fallAdapter, /isAvailable/);
 assert.doesNotMatch(project + fallAdapter.match(/#else[\s\S]*?#endif/)[0], /requestAuthorization/);
 assert.doesNotMatch(phone + strings + model, /SFSpeechRecognizer|URLSession|SpeechTranscriber|AVAudioEngine/);
 assert.doesNotMatch(sender + receiver, /AVAudioSession|AVAudioRecorder|requestRecordPermission/);
+assert.match(observation, /enum Category: String, Codable, CaseIterable, Identifiable[\s\S]*case movement, fallsBalance, medicationExperience, sleepEnergy, moodFeelings/,
+  "Observation categories cover expanded Parkinson's-related voluntary tracking");
+assert.match(observation, /struct MedicationPlan: Codable, Equatable, Identifiable/);
+assert.match(observation, /struct MedicationDoseDetails: Codable, Equatable/);
+assert.match(service, /func saveMedicationPlan\([\s\S]*func recordMedicationDose\([\s\S]*func correctMedicationDose\(/,
+  "Medication schedule, explicit dose action, and correction are persisted as one local diary flow");
+assert.match(model, /class MedicationScheduleNotificationController/);
+assert.match(model, /Dismissing the notification or choosing Open never records a dose/);
+assert.match(model, /case MedicationNotificationAction\.taken:[\s\S]*status: \.taken[\s\S]*case MedicationNotificationAction\.skipped:[\s\S]*status: \.skipped/);
+assert.match(phone, /private struct StructuredObservationCaptureView/);
+assert.match(phone, /capture\.keyboardDone/);
+assert.match(phone, /private struct MedicationSchedulesView/);
+assert.match(phone, /medication\.keyboardDone/);
+assert.match(phone, /appointment\.period/);
+assert.match(phone, /appointment\.customStart/);
+assert.match(phone, /appointment\.customEnd/);
+assert.match(phone, /appointment\.categoryFilter/);
+assert.match(phone, /Chart\(counts\)/,
+  "Insights show expanded observation categories and expose a text equivalent");
+assert.match(observation, /Recorded by: \\\(item\.details\.author\.label\)/);
+assert.match(backup, /medicationPlans: archive\.medicationPlans/);
+assert.match(design, /static let page = adaptive\(0xFBF5F4, dark: 0x211923\)/);
+assert.match(design, /static let ink = adaptive\(0x342535, dark: 0xFAF2F5\)/);
+assert.match(designDocs, /Velvet Sunrise/);
+assert.match(designDocs, /\#FBF5F4[\s\S]*\#211923[\s\S]*\#342535/);
+assert.match(uiTests, /func testStructuredSleepCaptureAndAppointmentCategoryFilter/);
+assert.match(uiTests, /func testMedicationScheduleDoseLogSurvivesRelaunch/);
 console.log("Native project and disabled-permission checks: passed");

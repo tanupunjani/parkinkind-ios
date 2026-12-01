@@ -44,6 +44,12 @@ enum ObservationAnalyticsService {
         var id: String { kind.rawValue }
     }
 
+    struct CategoryCount: Equatable, Identifiable {
+        let category: Observation.Category
+        let count: Int
+        var id: String { category.rawValue }
+    }
+
     struct SourceCount: Equatable, Identifiable {
         let source: Observation.Origin
         let count: Int
@@ -73,12 +79,17 @@ enum ObservationAnalyticsService {
         let pendingReviewCount: Int
         let confirmedCount: Int
         let kindCounts: [KindCount]
+        let categoryCounts: [CategoryCount]
         let sourceCounts: [SourceCount]
         let hourlyCounts: [HourCount]
         let fallHistory: [FallRecord]
         let dailyTotals: [Bucket]
         let weeklyTotals: [Bucket]
         let monthlyTotals: [Bucket]
+        let medicationTakenCount: Int
+        let medicationSkippedCount: Int
+        let sleepObservationCount: Int
+        let moodObservationCount: Int
 
         var fallCount: Int { count(for: .fall) }
         var nearFallCount: Int { count(for: .nearFall) }
@@ -115,6 +126,9 @@ enum ObservationAnalyticsService {
         let kinds = Observation.Kind.allCases.map { kind in
             KindCount(kind: kind, count: selected.filter { $0.kind == kind }.count)
         }
+        let categories = Observation.Category.allCases.map { category in
+            CategoryCount(category: category, count: selected.filter { $0.kind.category == category }.count)
+        }
         let sources = Observation.Origin.allCases.map { source in
             SourceCount(source: source, count: selected.filter { $0.origin == source }.count)
         }
@@ -141,12 +155,17 @@ enum ObservationAnalyticsService {
             pendingReviewCount: selected.filter { $0.confirmation == .pendingReview }.count,
             confirmedCount: selected.filter { $0.confirmation == .userConfirmed }.count,
             kindCounts: kinds,
+            categoryCounts: categories,
             sourceCounts: sources,
             hourlyCounts: hours,
             fallHistory: falls,
             dailyTotals: bucketed(selected, in: dateRange, component: .day, calendar: calendar),
             weeklyTotals: bucketed(selected, in: dateRange, component: .weekOfYear, calendar: calendar),
-            monthlyTotals: bucketed(selected, in: dateRange, component: .month, calendar: calendar)
+            monthlyTotals: bucketed(selected, in: dateRange, component: .month, calendar: calendar),
+            medicationTakenCount: selected.filter { $0.details.medicationDose?.status == .taken }.count,
+            medicationSkippedCount: selected.filter { $0.details.medicationDose?.status == .skipped }.count,
+            sleepObservationCount: selected.filter { $0.kind == .sleep || $0.kind == .fatigue || $0.kind == .energy }.count,
+            moodObservationCount: selected.filter { $0.kind == .mood }.count
         )
     }
 
@@ -190,6 +209,57 @@ enum ObservationAnalyticsService {
     }
 }
 
+struct MedicationOccurrence: Identifiable, Equatable {
+    let plan: MedicationPlan
+    let slot: MedicationScheduleSlot
+    let scheduledAt: Date
+    let record: Observation?
+
+    var id: String { "\(plan.id.uuidString):\(slot.id.uuidString):\(Int(scheduledAt.timeIntervalSince1970))" }
+    var status: MedicationDoseStatus? { record?.details.medicationDose?.status }
+}
+
+enum MedicationScheduleAnalytics {
+    /// Creates schedule occurrences only from user-defined plans. Missing logs
+    /// remain unrecorded; no status is inferred from notification delivery.
+    static func occurrences(plans: [MedicationPlan], observations: [Observation],
+                            in range: DateInterval, calendar: Calendar = .current) -> [MedicationOccurrence] {
+        guard range.start < range.end else { return [] }
+        let doses = observations.compactMap { item -> (Observation, MedicationDoseDetails)? in
+            guard let dose = item.details.medicationDose else { return nil }
+            return (item, dose)
+        }
+        var result: [MedicationOccurrence] = []
+        var day = calendar.startOfDay(for: range.start)
+        while day < range.end {
+            let weekday = calendar.component(.weekday, from: day)
+            for plan in plans where plan.isActive && plan.weekdays.contains(weekday) {
+                for slot in plan.scheduleSlots {
+                    guard let scheduledAt = calendar.date(bySettingHour: slot.hour, minute: slot.minute,
+                                                          second: 0, of: day),
+                          scheduledAt >= range.start, scheduledAt < range.end else { continue }
+                    let record = doses.first(where: {
+                        $0.1.planID == plan.id && $0.1.slotID == slot.id && $0.1.scheduledAt == scheduledAt
+                    })?.0
+                    result.append(MedicationOccurrence(plan: plan, slot: slot,
+                                                       scheduledAt: scheduledAt, record: record))
+                }
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
+            day = next
+        }
+        return result.sorted { $0.scheduledAt < $1.scheduledAt }
+    }
+
+    static func counts(plans: [MedicationPlan], observations: [Observation],
+                       in range: DateInterval, calendar: Calendar = .current) -> (scheduled: Int, taken: Int, skipped: Int, unrecorded: Int) {
+        let occurrences = occurrences(plans: plans, observations: observations, in: range, calendar: calendar)
+        let taken = occurrences.filter { $0.status == .taken }.count
+        let skipped = occurrences.filter { $0.status == .skipped }.count
+        return (occurrences.count, taken, skipped, occurrences.count - taken - skipped)
+    }
+}
+
 /// Shared, testable filtering rules for the History timeline. Date presets are
 /// based on local calendar days and the saved/receipt timestamp, never on an
 /// imported event's occurrence time.
@@ -225,6 +295,7 @@ enum ObservationHistoryQuery {
         query: String = "",
         status: Status = .all,
         kind: Observation.Kind? = nil,
+        category: Observation.Category? = nil,
         source: Observation.Origin? = nil,
         dateWindow: DateWindow = .allTime,
         now: Date = Date(),
@@ -241,6 +312,7 @@ enum ObservationHistoryQuery {
                 || (status == .needsReview && item.confirmation == .pendingReview)
                 || (status == .confirmed && item.confirmation == .userConfirmed)
             let kindMatches = kind == nil || item.kind == kind
+            let categoryMatches = category == nil || item.kind.category == category
             let sourceMatches = source == nil || item.origin == source
             let dateMatches = item.recordedAt <= now && (dateStart.map { item.recordedAt >= $0 } ?? true)
             let textMatches = ObservationSearch.matches(
@@ -249,7 +321,7 @@ enum ObservationHistoryQuery {
                 kindLabel: kindLabel(item.kind),
                 sourceLabel: sourceLabel(item.origin)
             )
-            return statusMatches && kindMatches && sourceMatches && dateMatches && textMatches
+            return statusMatches && kindMatches && categoryMatches && sourceMatches && dateMatches && textMatches
         }
         .sorted {
             if $0.recordedAt != $1.recordedAt { return $0.recordedAt > $1.recordedAt }
