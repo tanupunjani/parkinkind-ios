@@ -394,8 +394,13 @@ final class DiaryModel: ObservableObject {
     }
 
     private func publishNotice(_ message: String, tone: DiaryNoticeTone = .info) {
-        notice = message
-        noticeTone = tone
+        withAnimation(ParkinKindMotion.animation(
+            .successConfirmation,
+            reduceMotion: UIAccessibility.isReduceMotionEnabled
+        )) {
+            notice = message
+            noticeTone = tone
+        }
         UIAccessibility.post(notification: .announcement, argument: message)
     }
 }
@@ -452,6 +457,10 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
     @Published private(set) var reviewedRecording: VoiceNoteAttachment?
     @Published private(set) var isPlaying = false
     @Published private(set) var status = "Microphone has not been requested."
+
+    /// Sends a normalized, approximate input level to the recorder's isolated
+    /// meter view. Audio samples and speech are never exposed through this callback.
+    var onInputLevelUpdate: ((CGFloat) -> Void)?
 
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
@@ -526,6 +535,7 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
         recorder.stop()
         self.recorder = nil
         isRecording = false
+        onInputLevelUpdate?(0)
         deactivateAudioSession()
 
         do {
@@ -651,16 +661,22 @@ final class LocalVoiceCapture: NSObject, ObservableObject, @preconcurrency AVAud
             ]
             let newRecorder = try AVAudioRecorder(url: url, settings: settings)
             newRecorder.delegate = self
+            newRecorder.isMeteringEnabled = true
             guard newRecorder.record() else { throw ObservationServiceError.invalidVoiceNote }
             recorder = newRecorder
             isRecording = true
             status = "Recording. Tap Stop and review; nothing is saved yet. Maximum two minutes."
             timer?.invalidate()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            timer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     guard let self, let recorder = self.recorder else { return }
-                    self.elapsedSeconds = min(Int(recorder.currentTime.rounded(.down)),
-                                              Int(VoiceNoteAttachment.maximumDuration))
+                    let elapsed = min(Int(recorder.currentTime.rounded(.down)),
+                                      Int(VoiceNoteAttachment.maximumDuration))
+                    if self.elapsedSeconds != elapsed { self.elapsedSeconds = elapsed }
+                    recorder.updateMeters()
+                    let decibels = recorder.averagePower(forChannel: 0)
+                    let level = CGFloat(max(0, min(1, (decibels + 60) / 60)))
+                    self.onInputLevelUpdate?(level)
                     if recorder.currentTime >= VoiceNoteAttachment.maximumDuration {
                         self.stopAndReview()
                     }

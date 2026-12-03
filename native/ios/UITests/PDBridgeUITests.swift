@@ -79,14 +79,85 @@ final class PDBridgeUITests: XCTestCase {
         let preview = app.staticTexts["appointment.reportPreviewText"]
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         XCTAssertTrue(preview.label.contains("Fictional tremor test event."))
-        for _ in 0..<5 where !preview.isHittable {
-            app.scrollViews.firstMatch.swipeUp(velocity: .slow)
-        }
-        XCTAssertTrue(preview.isHittable)
+        waitUntilHittableWithoutScrolling(preview)
         attachScreen("hybrid-report")
         openSettings()
         XCTAssertTrue(app.switches["Comfort Mode"].waitForExistence(timeout: 5))
         attachScreen("hybrid-settings")
+    }
+
+    func testMotionNavigationAndVoiceConsentBoundary() throws {
+        app.buttons["tab.Home"].tap()
+        XCTAssertTrue(app.buttons["tab.Home"].isSelected)
+        app.buttons["tab.Insights"].tap()
+        XCTAssertTrue(app.buttons["tab.Insights"].isSelected)
+        XCTAssertTrue(app.buttons["insights.dateRange.week"].waitForExistence(timeout: 5))
+        app.buttons["insights.dateRange.month"].tap()
+        XCTAssertTrue(app.buttons["insights.dateRange.month"].isSelected)
+
+        app.buttons["tab.Visits"].tap()
+        let historyEntry = app.buttons["visits.openHistory"]
+        XCTAssertTrue(historyEntry.waitForExistence(timeout: 5))
+        historyEntry.tap()
+        XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5),
+                      "The iOS 18+ zoom transition must preserve the native History destination and navigation.")
+        XCTAssertTrue(app.buttons["tab.Visits"].exists,
+                      "The bottom navigation remains available while History is pushed.")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["visits.openHistory"].waitForExistence(timeout: 5))
+
+        app.buttons["tab.Home"].tap()
+        let voiceShortcut = app.buttons["home.action.voice"]
+        XCTAssertTrue(voiceShortcut.waitForExistence(timeout: 5))
+        voiceShortcut.tap()
+        XCTAssertTrue(app.buttons["Start recording"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Microphone input level"].exists,
+                       "The input meter must remain absent until the user explicitly starts recording.")
+        attachScreen("motion-voice-ready-no-recording")
+        app.buttons["Start recording"].tap()
+        XCTAssertTrue(app.buttons["Stop and review"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["voice.inputLevel"].waitForExistence(timeout: 5))
+        app.buttons["Stop and review"].tap()
+        XCTAssertTrue(app.buttons["Play recording"].waitForExistence(timeout: 5))
+        app.buttons["Discard recording and close"].tap()
+    }
+
+    func testBrandIntroductionAndWelcomePreviewPreserveDiary() throws {
+        app.terminate()
+        app = launchApp(extraArguments: ["-pdbridge.welcomeCompleted.v1", "NO",
+                                         "-parkinkind.holdBrandIntroForUITest"], showBrandIntro: true)
+        XCTAssertTrue(app.buttons["brand.skipIntroduction"].waitForExistence(timeout: 3))
+        attachScreen("brand-introduction")
+        app.buttons["brand.skipIntroduction"].tap()
+        XCTAssertTrue(app.buttons["welcome.getStarted"].waitForExistence(timeout: 5))
+        attachScreen("welcome-after-introduction")
+        app.buttons["welcome.getStarted"].tap()
+        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout: 5))
+        let isolatedRunID = uiTestRunID
+        app.buttons["tab.Track"].tap()
+        app.buttons["home.quick.tremor"].tap()
+        XCTAssertTrue(app.staticTexts["Fictional event saved on this iPhone."].waitForExistence(timeout: 5))
+        app.buttons["tab.Home"].tap()
+        app.navigationBars["Home"].buttons["home.openSettings"].tap()
+        app.buttons["settings.previewWelcome"].tap()
+        XCTAssertTrue(app.buttons["welcome.getStarted"].waitForExistence(timeout: 5))
+        app.buttons["welcome.getStarted"].tap()
+        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout: 5))
+        app.buttons["tab.Visits"].tap()
+        app.buttons["visits.openHistory"].tap()
+        XCTAssertTrue(app.staticTexts["Fictional tremor test event."].waitForExistence(timeout: 5),
+                      "Previewing welcome must not clear the encrypted test diary.")
+        app.terminate()
+        app = launchApp(extraArguments: ["-parkinkind.holdBrandIntroForUITest"],
+                        testRunID: isolatedRunID, showBrandIntro: true)
+        XCTAssertTrue(app.buttons["brand.skipIntroduction"].waitForExistence(timeout: 3))
+        app.buttons["brand.skipIntroduction"].tap()
+        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["welcome.getStarted"].exists)
+        app.buttons["tab.Visits"].tap()
+        app.buttons["visits.openHistory"].tap()
+        XCTAssertTrue(app.staticTexts["Fictional tremor test event."].waitForExistence(timeout: 5),
+                      "Returning launch must reload the same isolated encrypted diary.")
     }
 
     func testHybridDarkComfortAndUrduLayouts() throws {
@@ -221,11 +292,22 @@ final class PDBridgeUITests: XCTestCase {
             app.buttons["home.quick.tremor"].tap()
             let releaseSaveNotice = app.staticTexts["Manual event saved on this iPhone."]
             let debugSaveNotice = app.staticTexts["Fictional event saved on this iPhone."]
-            XCTAssertTrue(
-                releaseSaveNotice.waitForExistence(timeout: 1)
-                    || debugSaveNotice.waitForExistence(timeout: 5),
-                "A successful manual event should show the build-appropriate save confirmation."
-            )
+            let saveNoticeVisible = releaseSaveNotice.waitForExistence(timeout: 1)
+                || debugSaveNotice.waitForExistence(timeout: 5)
+            if !saveNoticeVisible {
+                let hierarchy = XCTAttachment(string: app.debugDescription)
+                hierarchy.name = "Quick event save accessibility hierarchy"
+                hierarchy.lifetime = .keepAlways
+                add(hierarchy)
+                attachScreen("quick-event-save-confirmation-missing")
+                app.buttons["tab.Visits"].tap()
+                app.buttons["visits.openHistory"].tap()
+                let savedEvent = app.staticTexts["Tremor recorded manually."]
+                    .exists || app.staticTexts["Fictional tremor test event."].exists
+                XCTAssertTrue(savedEvent, "Quick event was not persisted in the isolated encrypted diary.")
+            }
+            XCTAssertTrue(saveNoticeVisible,
+                          "A successful manual event should show the build-appropriate save confirmation.")
             let saveMilliseconds = milliseconds(since: startedAt)
 
             startedAt = ProcessInfo.processInfo.systemUptime
@@ -253,6 +335,12 @@ final class PDBridgeUITests: XCTestCase {
                                   "The fictional diary should remain populated on Insights.")
             }
             let insightsMilliseconds = milliseconds(since: startedAt)
+
+            startedAt = ProcessInfo.processInfo.systemUptime
+            app.buttons["insights.dateRange.month"].tap()
+            XCTAssertTrue(app.buttons["insights.dateRange.month"].isSelected,
+                          "The populated or empty Insights chart must follow the selected period.")
+            let chartUpdateMilliseconds = milliseconds(since: startedAt)
 
             app.buttons["tab.Visits"].tap()
             XCTAssertTrue(app.buttons["tab.Visits"].isSelected,
@@ -285,7 +373,8 @@ final class PDBridgeUITests: XCTestCase {
             let line = "PERF_FIXTURE size=\(fixture.label) records=\(fixture.count) " +
                 "startup_ms=\(startupMilliseconds) navigation_ms=\(navigationMilliseconds) " +
                 "save_ms=\(saveMilliseconds) history_ms=\(historyMilliseconds) " +
-                "insights_ms=\(insightsMilliseconds) report_ms=\(reportMilliseconds)"
+                "insights_ms=\(insightsMilliseconds) chart_update_ms=\(chartUpdateMilliseconds) " +
+                "report_ms=\(reportMilliseconds)"
             measurements.append(line)
             print(line)
             let measurementAttachment = XCTAttachment(string: line)
@@ -775,6 +864,13 @@ final class PDBridgeUITests: XCTestCase {
         let add = app.buttons["medication.addSchedule"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
+        let save = app.buttons["medication.saveSchedule"]
+        let saveGuidance = app.staticTexts["medication.saveGuidance"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertEqual(saveGuidance.label,
+                       "Enter the medication name and prescribed dose to enable saving.")
+
         let name = app.textFields["medication.name"]
         let dose = app.textFields["medication.prescribedDose"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
@@ -785,9 +881,10 @@ final class PDBridgeUITests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Fictional medication A")
         XCTAssertEqual(dose.value as? String, "Fictional dose text")
         app.buttons["medication.keyboardDone"].tap()
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertFalse(saveGuidance.exists)
         attachScreen("medication-schedule-entry")
 
-        let save = app.buttons["medication.saveSchedule"]
         scrollUntilHittable(save, in: app.scrollViews["medication.scrollView"])
         save.tap()
         XCTAssertTrue(app.staticTexts["Fictional medication A"].waitForExistence(timeout: 5))
@@ -1190,10 +1287,12 @@ final class PDBridgeUITests: XCTestCase {
         accessibilityTextSize: Bool = false,
         languageCode: String = "en",
         extraArguments: [String] = [],
-        testRunID: UUID? = nil
+        testRunID: UUID? = nil,
+        showBrandIntro: Bool = false
     ) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--pdbridge-uitest", "-pdbridge.language", languageCode] + extraArguments
+        app.launchArguments = ["--pdbridge-uitest", "-pdbridge.language", languageCode]
+            + (showBrandIntro ? [] : ["-parkinkind.skipBrandIntro"]) + extraArguments
         app.launchArguments += ["-UIPreferredContentSizeCategoryName",
             accessibilityTextSize ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryLarge"]
         uiTestRunID = testRunID ?? UUID()
@@ -1205,7 +1304,7 @@ final class PDBridgeUITests: XCTestCase {
     private func performanceTestApp(runID: UUID, fixtureCount: Int?) -> XCUIApplication {
         let configuredApp = XCUIApplication()
         configuredApp.launchArguments = [
-            "--pdbridge-uitest", "-pdbridge.language", "en",
+            "--pdbridge-uitest", "-parkinkind.skipBrandIntro", "-pdbridge.language", "en",
             "-pdbridge.welcomeCompleted.v1", "YES",
             "-pdbridge.comfortMode", "NO",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryLarge"
@@ -1246,6 +1345,16 @@ final class PDBridgeUITests: XCTestCase {
     private func scrollUntilHittable(_ element: XCUIElement, in scroll: XCUIElement) {
         for _ in 0..<8 where !element.isHittable { scroll.swipeUp(velocity: .slow) }
         XCTAssertTrue(element.isHittable, "Expected control to be reachable by vertical scrolling: \(element)")
+    }
+
+    private func waitUntilHittableWithoutScrolling(_ element: XCUIElement,
+                                                   timeout: TimeInterval = 5) {
+        let visible = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"),
+            object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: timeout), .completed,
+                       "Expected the report preview to become visible without manual scrolling.")
     }
 
     private func scrollUntilFullyVisible(_ element: XCUIElement, in scroll: XCUIElement, above navigation: XCUIElement) {

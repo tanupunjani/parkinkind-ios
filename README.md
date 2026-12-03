@@ -12,7 +12,7 @@ The product addresses a simple problem: details that matter to a person can be d
 
 ![ParkinKind Home screen captured in the iOS Simulator. The displayed entries are synthetic examples.](screenshots/parkinkind-v1/store-6.9/02-home.jpg)
 
-**Current status:** V1 engineering and usability work is in pre-release preparation. There is no TestFlight invitation or App Store listing. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
+**Current status:** ParkinKind 1.0.0 build 1 was uploaded and processed in App Store Connect, with an internal TestFlight installation reported successful. External Beta App Review was submitted; an external invitation link and public App Store availability have not been verified. This repository is a sanitized source snapshot corresponding to internal release checkpoint `92f7a11`, with separate public Git history. [Release provenance](docs/RELEASE.md) explains the relationship. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
 
 ## Product
 
@@ -32,7 +32,7 @@ These are direct captures of the current native Release configuration from the i
 |---|---|
 | ![Descriptive local entry counts in Insights](screenshots/parkinkind-v1/store-6.9/05-insights.jpg) | ![Visits screen with a selected demonstration entry](screenshots/parkinkind-v1/store-6.9/06-visits.jpg) |
 
-The full [current 6.9-inch screenshot candidate set](screenshots/parkinkind-v1/store-6.9/) includes welcome, Home, Track, History, Insights, Visits, report selection, Voice Note, and Help. Each image is a 1320 × 2868 JPEG captured from iPhone 18 Pro Max Simulator on iOS 27.2. `report-selection.jpg` shows selected entries and is not a generated PDF. Apple lists this pixel size for its 6.9-inch iPhone display, but App Store Connect acceptance and comparison with the final signed archive remain unverified. Older simulator evidence is retained in [historical screenshot captures](screenshots/parkinkind-v1/); it is not the current store-size set.
+The [6.9-inch screenshot candidate set](screenshots/parkinkind-v1/store-6.9/) includes welcome, Home, Track, History, Insights, Visits, report selection, Voice Note, and Help. Each image is a 1320 × 2868 JPEG captured from iPhone 18 Pro Max Simulator on iOS 27.2. These images predate the final motion changes; their four-tab layout and Velvet Sunrise identity are shared. `report-selection.jpg` shows selected entries, not a generated PDF. Older captures remain as [historical evidence](screenshots/parkinkind-v1/).
 
 The [separate dark-appearance capture](screenshots/parkinkind-v1/dark-home-2026-11-30.png) was taken after setting the simulator’s system appearance to Dark and waiting for Home to render. It is 1179 × 2556 from the 6.3-inch simulator profile and is portfolio evidence, not part of the 6.9-inch candidate set.
 
@@ -41,7 +41,7 @@ The [separate dark-appearance capture](screenshots/parkinkind-v1/dark-home-2026-
 - **Manual observations:** categorized movement, balance and freezing events; sleep, energy, mood and other user-defined notes.
 - **Corrections and history:** search entries, preserve original wording across edits, record authorship, and delete or undo a recent deletion.
 - **Medication records:** user-entered medication names, prescribed-dose text, and schedule times; explicit Taken, Skip, and Snooze actions. These actions record a user choice and do not verify ingestion or advise on dosing.
-- **Voice notes:** optional local recording and playback. The user reviews before saving; the original audio is not transcribed by the app.
+- **Voice notes:** optional local recording and playback, with an accessible input-level indicator. The user reviews before saving; the audio is not transcribed by the app.
 - **Reminders:** generic local iOS reminders. Delivery may be delayed or missed; dismissing a notification does not record a dose.
 - **Insights:** counts of saved entries by category and period. Missing records are unknown, not evidence of symptom-free time.
 - **Appointment preparation:** select or set aside entries, inspect source and time context, preview the factual report, and use the system print/save flow for PDF.
@@ -72,7 +72,7 @@ flowchart TD
 
 ## Accessibility and language
 
-The native interface uses SF system typography, Dynamic Type, larger Comfort Mode layouts, accessible labels and values, large primary touch targets, light and dark appearances, and right-to-left layout support. These are implementation features; actual spoken VoiceOver behavior and fluent translation quality still require human review.
+The native interface uses SF system typography, Dynamic Type, larger Comfort Mode layouts, accessible labels and values, large primary touch targets, light and dark appearances, and right-to-left layout support. The [motion system](docs/design/PARKINKIND_MOTION.md) uses short, damped transitions and respects Reduce Motion. Fluent translation quality still requires human review.
 
 The app accepts Unicode text. Gujarati, Hindi, Urdu, and Kutchi are available as voice-note language tags; this does not imply speech recognition or transcription. Gujarati, Hindi, and Urdu interface strings remain draft translations and have not been fluent-reviewed.
 
@@ -106,7 +106,7 @@ bash native/ios/Tests/run-vault-integration.sh
 python3 native/project/verify_iphone_only_release.py
 ~~~
 
-The shared GitHub Actions workflow runs source/contract checks and an unsigned iPhone Release build. Simulator and physical-device QA require a compatible Xcode/device environment and are distinct from the unsigned CI build.
+The shared GitHub Actions workflow runs source/contract checks and an unsigned iPhone Release build. Simulator and physical-device QA require a compatible Xcode/device environment and are distinct from the unsigned CI build. [Architecture and privacy](docs/ARCHITECTURE_AND_PRIVACY.md), [quality and limitations](docs/QUALITY_AND_LIMITATIONS.md), and [release provenance](docs/RELEASE.md) hold the detailed evidence.
 
 ## Verified evidence and limitations
 
@@ -124,11 +124,12 @@ The screenshot test also recorded a SwiftUI runtime warning: “Invalid frame di
 
 Historical QA notes record a 19/19 simulator UI run and an 18/19 physical iPhone 14 run followed by a targeted pass of the remaining scroll check. The founder also reported passing multilingual entry/paste/persistence, PDF save/reopen, spoken VoiceOver navigation, notification-state explanation, and safe Help cancellation checks on iPhone 14; these are founder-reported observations, not independently witnessed in this checkpoint. All UI-test diaries were isolated and synthetic. Physical development installation evidence is not equivalent to a distribution archive. Locked-state behavior of an ordinary user vault, fluent translation quality, and final release-build checks remain unverified.
 
-ParkinKind V1 does not provide diagnosis, treatment or dose advice, automatic fall detection, continuous monitoring, emergency escalation, active HealthKit integration, speech transcription, external AI, or a medical-device connection. No real-time Watch transfer is claimed. Public App Store submission and TestFlight eligibility remain unresolved pending Apple’s determination of the appropriate submitting entity, an active program membership, approved public privacy/support pages, live compliance forms, a signed archive, and final device QA.
+ParkinKind V1 does not provide diagnosis, treatment or dose advice, automatic fall detection, continuous monitoring, emergency escalation, active HealthKit integration, speech transcription, external AI, or a medical-device connection. No real-time Watch transfer is claimed. Public App Store submission has not occurred; external TestFlight review and the individual-account eligibility inquiry remain open.
 
 ## Project and case study
 
-- [Product and engineering case study](https://tanupunjani.github.io/pd-bridge-case-study/)
-- [Public source repository](https://github.com/tanupunjani/pd-bridge-ios)
+- [ParkinKind website preview](https://tanupunjani.github.io/pd-bridge-case-study/preview/parkinkind-2026-12-03/)
+- [Published privacy policy](https://tanupunjani.github.io/pd-bridge-case-study/privacy.html)
+- [Published support page](https://tanupunjani.github.io/pd-bridge-case-study/support.html)
 
 No open-source license is granted. Public visibility does not grant permission to reuse or commercially distribute this code or assets.
