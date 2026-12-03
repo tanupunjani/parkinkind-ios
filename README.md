@@ -2,9 +2,7 @@
 
 **Your journey. Your pace.**
 
-| Gradient bridge mark | iPhone app icon |
-|---|---|
-| ![ParkinKind two-arch gradient mark](screenshots/parkinkind-v1/brand-mark.png) | ![ParkinKind home-screen app icon](screenshots/parkinkind-v1/app-icon.png) |
+<img src="screenshots/parkinkind-v1/brand-mark.png" alt="ParkinKind two-arch gradient bridge mark" width="140" /> <img src="screenshots/parkinkind-v1/app-icon.png" alt="ParkinKind iPhone app icon" width="140" />
 
 ParkinKind is a native iPhone journal for recording personal observations in your own words and preparing a factual list for an appointment. It is designed around user choice, clear authorship, and local handling of sensitive entries.
 
@@ -12,7 +10,7 @@ The product addresses a simple problem: details that matter to a person can be d
 
 ![ParkinKind Home screen captured in the iOS Simulator. The displayed entries are synthetic examples.](screenshots/parkinkind-v1/store-6.9/02-home.jpg)
 
-**Current status:** ParkinKind 1.0.0 build 1 was uploaded and processed in App Store Connect, with an internal TestFlight installation reported successful. External Beta App Review was submitted; an external invitation link and public App Store availability have not been verified. This repository is a sanitized source snapshot corresponding to internal release checkpoint `92f7a11`, with separate public Git history. [Release provenance](docs/RELEASE.md) explains the relationship. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
+**Current status:** ParkinKind 1.0.0 build 1 was uploaded and processed in App Store Connect, with an internal TestFlight installation reported successful. External Beta App Review showed **Waiting for Review** on 3 December 2026; an external invitation link and public App Store availability have not been verified. This repository is a sanitized source snapshot corresponding to internal release checkpoint `92f7a11`, with separate public Git history. [Release provenance](docs/RELEASE.md) explains the relationship. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
 
 ## Product
 
