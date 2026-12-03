@@ -7,6 +7,7 @@ private typealias Palette = PDColors
 
 private struct ActionStyle: ButtonStyle {
     @AppStorage("pdbridge.comfortMode") private var comfortMode = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var prominent = false
     var intelligence = false
     var destructive = false
@@ -23,8 +24,10 @@ private struct ActionStyle: ButtonStyle {
             .foregroundColor(prominent ? Palette.onAction : (destructive ? Palette.danger : Palette.teal))
             .background((prominent ? (intelligence ? Palette.blueFill : Palette.actionFill) : Palette.surface)
                 .opacity(configuration.isPressed ? 0.82 : 1))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
             .clipShape(RoundedRectangle(cornerRadius: PDLayout.cardRadius))
             .overlay(RoundedRectangle(cornerRadius: PDLayout.cardRadius).stroke(Palette.line, lineWidth: prominent ? 0 : 1))
+            .animation(ParkinKindMotion.animation(.buttonPress, reduceMotion: reduceMotion), value: configuration.isPressed)
     }
 }
 
@@ -65,6 +68,7 @@ private struct DemoBanner: View {
 private struct NoticeBanner: View {
     let message: String
     let tone: DiaryNoticeTone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var color: Color {
         switch tone {
@@ -93,11 +97,16 @@ private struct NoticeBanner: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(message)
             .accessibilityAddTraits(.updatesFrequently)
+            .contentTransition(.opacity)
+            .animation(ParkinKindMotion.animation(.successConfirmation, reduceMotion: reduceMotion), value: message)
+            .transition(reduceMotion ? .identity : .move(edge: .top).combined(with: .opacity))
     }
 }
 
 struct WelcomeView: View {
     let onStart: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var logoAppeared = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -111,6 +120,14 @@ struct WelcomeView: View {
                         Spacer(minLength: 24)
                         PDBridgeMark()
                             .frame(width: 180, height: 140)
+                            .scaleEffect(logoAppeared || reduceMotion ? 1 : 0.97)
+                            .opacity(logoAppeared || reduceMotion ? 1 : 0)
+                            .onAppear {
+                                guard !reduceMotion else { logoAppeared = true; return }
+                                withAnimation(ParkinKindMotion.animation(.logo, reduceMotion: false)) {
+                                    logoAppeared = true
+                                }
+                            }
                         Text("Welcome to ParkinKind")
                             .font(.largeTitle.bold())
                             .multilineTextAlignment(.center)
@@ -142,8 +159,10 @@ struct WelcomeView: View {
 }
 
 struct MainTabs: View {
+    let onPreviewWelcome: () -> Void
     @State private var selectedTab = 0
     @State private var showSettings = false
+    @State private var previewAfterSettings = false
     @State private var showVisitsHistory = false
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -154,11 +173,13 @@ struct MainTabs: View {
         ZStack {
             NavigationStack {
                 HomeDashboardView(
-                    onOpenTrack: { selectedTab = 1 },
-                    onOpenInsights: { selectedTab = 2 },
+                    onOpenTrack: { selectTab(1) },
+                    onOpenInsights: { selectTab(2) },
                     onOpenHistory: {
-                        selectedTab = 3
-                        showVisitsHistory = true
+                        withAnimation(ParkinKindMotion.animation(.screenTransition, reduceMotion: reduceMotion)) {
+                            selectedTab = 3
+                            showVisitsHistory = true
+                        }
                     },
                     onOpenSettings: { showSettings = true }
                 )
@@ -172,11 +193,13 @@ struct MainTabs: View {
             NavigationStack {
                 HomeView(
                     onOpenHistory: {
-                        selectedTab = 3
-                        showVisitsHistory = true
+                        withAnimation(ParkinKindMotion.animation(.screenTransition, reduceMotion: reduceMotion)) {
+                            selectedTab = 3
+                            showVisitsHistory = true
+                        }
                     },
-                    onOpenInsights: { selectedTab = 2 },
-                    onOpenAppointment: { selectedTab = 3 },
+                    onOpenInsights: { selectTab(2) },
+                    onOpenAppointment: { selectTab(3) },
                     onOpenSettings: { showSettings = true }
                 )
             }
@@ -204,6 +227,7 @@ struct MainTabs: View {
             .allowsHitTesting(selectedTab == 3)
             .accessibilityHidden(selectedTab != 3)
         }
+        .animation(ParkinKindMotion.animation(.screenTransition, reduceMotion: reduceMotion), value: selectedTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(Palette.teal)
         .foregroundColor(Palette.ink)
@@ -220,9 +244,17 @@ struct MainTabs: View {
             NativeBottomNavigation(selectedTab: $selectedTab, languageCode: languageCode)
         }
         .background(Palette.page.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: {
+            if previewAfterSettings {
+                previewAfterSettings = false
+                onPreviewWelcome()
+            }
+        }) {
             NavigationStack {
-                SettingsView()
+                SettingsView(onPreviewWelcome: {
+                    previewAfterSettings = true
+                    showSettings = false
+                })
             }
         }
         .environment(\.locale, Locale(identifier: language.localeIdentifier))
@@ -231,12 +263,20 @@ struct MainTabs: View {
             if reduceMotion { transaction.animation = nil }
         }
     }
+
+    private func selectTab(_ index: Int) {
+        withAnimation(ParkinKindMotion.animation(.screenTransition, reduceMotion: reduceMotion)) {
+            selectedTab = index
+        }
+    }
 }
 
 private struct NativeBottomNavigation: View {
     @Binding var selectedTab: Int
     let languageCode: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionNamespace
 
     private let destinations: [(title: String, symbol: String)] = [
         ("Home", "house"),
@@ -262,7 +302,11 @@ private struct NativeBottomNavigation: View {
         let destination = destinations[index]
         let title = NativeStrings.text(destination.title, languageCode: languageCode)
         let isSelected = selectedTab == index
-        return Button { selectedTab = index } label: {
+        return Button {
+            withAnimation(ParkinKindMotion.animation(.selection, reduceMotion: reduceMotion)) {
+                selectedTab = index
+            }
+        } label: {
             VStack(spacing: 3) {
                 Image(systemName: destination.symbol)
                     .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 21 : 18, weight: .semibold))
@@ -279,7 +323,13 @@ private struct NativeBottomNavigation: View {
             .foregroundColor(isSelected ? Palette.teal : Palette.ink)
             .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 60 : 56)
             .padding(.horizontal, 2)
-            .background(isSelected ? Palette.sage : .clear)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Palette.sage)
+                        .matchedGeometryEffect(id: "parkinkind.selected-tab", in: selectionNamespace)
+                }
+            }
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
@@ -292,11 +342,25 @@ private struct NativeBottomNavigation: View {
 
 private struct VisitsNavigationRoot: View {
     @Binding var showHistory: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var historyTransition
+    @State private var useZoomHistoryTransition = false
 
     var body: some View {
-        AppointmentView(onOpenHistory: { showHistory = true })
+        AppointmentView(onOpenHistory: {
+            useZoomHistoryTransition = true
+            showHistory = true
+        }, historyTransition: historyTransition)
             .navigationDestination(isPresented: $showHistory) {
-                HistoryView()
+                if #available(iOS 18.0, *), !reduceMotion, useZoomHistoryTransition {
+                    HistoryView()
+                        .navigationTransition(.zoom(sourceID: "parkinkind.visits.history", in: historyTransition))
+                } else {
+                    HistoryView()
+                }
+            }
+            .onChange(of: showHistory) { _, isShowing in
+                if !isShowing { useZoomHistoryTransition = false }
             }
     }
 }
@@ -917,11 +981,37 @@ private struct MedicationSchedulesView: View {
         )
     }
 
-    private var canSavePlan: Bool {
-        model.canWrite && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !prescribedDose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !scheduleTimes.isEmpty && !weekdays.isEmpty
+    private var planSaveGuidance: String? {
+        guard model.canWrite else {
+            return model.storageError ?? "Protected local storage is not ready. Unlock this iPhone and try again."
+        }
+
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDose = prescribedDose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let missingName = trimmedName.isEmpty
+        let missingDose = trimmedDose.isEmpty
+        if missingName && missingDose {
+            return "Enter the medication name and prescribed dose to enable saving."
+        }
+        if missingName { return "Enter a medication name to enable saving." }
+        if missingDose { return "Enter the prescribed dose as written for you to enable saving." }
+        if trimmedName.count > 80 || trimmedDose.count > 80 {
+            return "Keep the medication name and prescribed dose within 80 characters each."
+        }
+        if scheduleTimes.isEmpty { return "Choose at least one schedule time." }
+        if scheduleTimes.count > 4 { return "Choose no more than four schedule times." }
+        let calendar = Calendar.current
+        let minuteValues = scheduleTimes.map {
+            calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0)
+        }
+        if Set(minuteValues).count != minuteValues.count {
+            return "Choose a different time for each schedule entry."
+        }
+        if weekdays.isEmpty { return "Select at least one schedule day." }
+        return nil
     }
+
+    private var canSavePlan: Bool { planSaveGuidance == nil }
 
     var body: some View {
         NavigationStack {
@@ -1087,6 +1177,14 @@ private struct MedicationSchedulesView: View {
                 .buttonStyle(ActionStyle(prominent: true))
                 .disabled(!canSavePlan)
                 .accessibilityIdentifier("medication.saveSchedule")
+                .accessibilityHint(planSaveGuidance ?? "Saves this schedule on this iPhone.")
+            if let planSaveGuidance {
+                Text(planSaveGuidance)
+                    .font(.callout)
+                    .foregroundColor(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("medication.saveGuidance")
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1303,6 +1401,7 @@ private enum InsightsWindow: String, CaseIterable, Identifiable {
 private struct InsightsView: View {
     @EnvironmentObject private var model: DiaryModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pdbridge.comfortMode") private var comfortMode = false
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @State private var selectedWindow: InsightsWindow = .week
@@ -1350,6 +1449,10 @@ private struct InsightsView: View {
     }
 
     var body: some View {
+        let chartAnimation = ParkinKindMotion.animation(
+            .chartUpdate,
+            reduceMotion: reduceMotion || snapshot.uniqueEntryCount == 0
+        )
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 DemoBanner()
@@ -1360,7 +1463,9 @@ private struct InsightsView: View {
                 HStack(spacing: 0) {
                     ForEach(InsightsWindow.allCases) { window in
                         Button(NativeStrings.text(window.title, languageCode: languageCode)) {
-                            selectedWindow = window
+                            withAnimation(ParkinKindMotion.animation(.selection, reduceMotion: reduceMotion)) {
+                                selectedWindow = window
+                            }
                         }
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 48)
@@ -1412,6 +1517,8 @@ private struct InsightsView: View {
                     .chartYAxis { AxisMarks(position: .leading) }
                     .chartXAxis { AxisMarks(values: .automatic(desiredCount: usesSingleColumn ? 4 : 6)) }
                     .frame(height: 220)
+                    .animation(chartAnimation, value: selectedWindow)
+                    .animation(chartAnimation, value: model.observations.count)
                     .accessibilityLabel("Bar chart of saved entries by \(selectedWindow.bucketSize.title.lowercased()) period")
                     Text(accessibleTotals.isEmpty ? "No recorded values." : accessibleTotals)
                         .font(.footnote)
@@ -1432,6 +1539,8 @@ private struct InsightsView: View {
                             .foregroundStyle(Palette.blue)
                         }
                         .frame(height: max(170, CGFloat(counts.count) * 34))
+                        .animation(chartAnimation, value: selectedWindow)
+                        .animation(chartAnimation, value: model.observations.count)
                         .accessibilityLabel("Saved entries by category")
                         Text(counts.map { "\(NativeStrings.categoryTitle($0.category, languageCode: languageCode)): \($0.count)" }.joined(separator: ", "))
                             .font(.footnote)
@@ -1466,6 +1575,8 @@ private struct InsightsView: View {
                     .chartForegroundStyleScale(["Freezing": Palette.blue, "Tremor": Palette.jade])
                     .chartYAxis { AxisMarks(position: .leading) }
                     .frame(height: 200)
+                    .animation(chartAnimation, value: selectedWindow)
+                    .animation(chartAnimation, value: model.observations.count)
                     Text(totals.map {
                         "\($0.start.formatted(date: .abbreviated, time: .omitted)): freezing \($0.freezing), tremor \($0.tremor)"
                     }.joined(separator: ". "))
@@ -1489,6 +1600,8 @@ private struct InsightsView: View {
                     }
                     .chartYAxis { AxisMarks(position: .leading) }
                     .frame(height: 200)
+                    .animation(chartAnimation, value: selectedWindow)
+                    .animation(chartAnimation, value: model.observations.count)
                     Text(hourlySummary)
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1571,6 +1684,7 @@ private struct MetricTile: View {
     let title: String
     let value: Int
     let symbol: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1580,6 +1694,8 @@ private struct MetricTile: View {
             Text("\(value)")
                 .font(.title2.bold().monospacedDigit())
                 .accessibilityLabel("\(title): \(value)")
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .animation(ParkinKindMotion.animation(.chartUpdate, reduceMotion: reduceMotion), value: value)
         }
         .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
         .padding(14)
@@ -1603,6 +1719,7 @@ private struct HistoryView: View {
     @EnvironmentObject private var model: DiaryModel
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
     @State private var editing: HistoryEditor?
     @State private var query = ""
@@ -1753,6 +1870,8 @@ private struct HistoryView: View {
                             Text(verbatim: item.savedText)
                                 .font(.body)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentTransition(reduceMotion ? .identity : .opacity)
+                                .animation(ParkinKindMotion.animation(.successConfirmation, reduceMotion: reduceMotion), value: item.savedText)
                         }
                         if let customLabel = item.details.customLabel {
                             Text("Custom observation: \(customLabel)")
@@ -1925,11 +2044,63 @@ private struct VoiceNotePlayerView: View {
     }
 }
 
+@MainActor
+private final class VoiceInputLevelModel: ObservableObject {
+    @Published private(set) var level: CGFloat = 0
+
+    var spokenLevel: String {
+        switch level {
+        case ..<0.15: return "Low input level"
+        case ..<0.55: return "Moderate input level"
+        default: return "Strong input level"
+        }
+    }
+
+    func update(_ level: CGFloat) {
+        self.level = min(1, max(0, level))
+    }
+}
+
+private struct VoiceInputLevelMeter: View {
+    @ObservedObject var model: VoiceInputLevelModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let barScales: [CGFloat] = [0.32, 0.48, 0.70, 0.88, 1.0, 0.88, 0.70, 0.48, 0.32]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Microphone input level")
+                .font(.callout.weight(.semibold))
+            HStack(alignment: .center, spacing: 6) {
+                ForEach(barScales.indices, id: \.self) { index in
+                    let scale = barScales[index]
+                    Capsule()
+                        .fill(Palette.brandGradient)
+                        .frame(width: 8, height: 5 + 30 * model.level * scale)
+                        .frame(maxHeight: 38)
+                        .animation(ParkinKindMotion.animation(.audioMeter, reduceMotion: reduceMotion), value: model.level)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .padding(12)
+        .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Live microphone input level")
+        .accessibilityValue(model.spokenLevel)
+        .accessibilityHint("Approximate input level only. It does not identify words or create a transcript.")
+        .accessibilityIdentifier("voice.inputLevel")
+    }
+}
+
 private struct VoiceNoteRecorderView: View {
     @EnvironmentObject private var model: DiaryModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var capture = LocalVoiceCapture()
+    @StateObject private var inputLevel = VoiceInputLevelModel()
     @State private var spokenLanguage = VoiceNoteAttachment.SpokenLanguage.unspecified
     @State private var author = Observation.Author.patient
     @State private var saved = false
@@ -1964,6 +2135,7 @@ private struct VoiceNoteRecorderView: View {
                         Text("Recording · \(capture.elapsedSeconds / 60):\(String(format: "%02d", capture.elapsedSeconds % 60))")
                             .font(.title2.bold())
                             .accessibilityLabel("Recording in progress, \(capture.elapsedSeconds) seconds")
+                        VoiceInputLevelMeter(model: inputLevel)
                         Button("Stop and review") { capture.stopAndReview() }
                             .buttonStyle(ActionStyle(prominent: true))
                     } else if let recording = capture.reviewedRecording {
@@ -1985,10 +2157,14 @@ private struct VoiceNoteRecorderView: View {
                         .buttonStyle(ActionStyle(prominent: true))
                         .disabled(!model.canWrite)
                     } else {
-                        Button(capture.isStarting ? "Waiting for permission…" : "Start recording") {
+                        Button {
                             capture.start(language: spokenLanguage)
+                        } label: {
+                            Text(capture.isStarting ? "Waiting for permission…" : "Start recording")
+                                .contentTransition(.opacity)
                         }
                         .buttonStyle(ActionStyle(prominent: true))
+                        .animation(ParkinKindMotion.animation(.loadingTransition, reduceMotion: reduceMotion), value: capture.isStarting)
                         .disabled(!model.canWrite || capture.isStarting)
                     }
 
@@ -2025,7 +2201,13 @@ private struct VoiceNoteRecorderView: View {
                 }
             }
             .onDisappear {
+                capture.onInputLevelUpdate = nil
                 if !saved { capture.discard() }
+            }
+            .onAppear {
+                capture.onInputLevelUpdate = { [inputLevel] level in
+                    inputLevel.update(level)
+                }
             }
             .onChange(of: spokenLanguage) { _, language in
                 capture.updateSpokenLanguage(language)
@@ -2253,7 +2435,9 @@ private struct AppointmentView: View {
     @AppStorage("pdbridge.language") private var languageCode = NativeLanguage.english.rawValue
     @AppStorage("pdbridge.comfortMode") private var comfortMode = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onOpenHistory: () -> Void
+    let historyTransition: Namespace.ID
     @State private var reportPreviewExpanded = false
     @State private var reportPeriod = VisitPeriod.thirtyDays
     @State private var reportCategory = "all"
@@ -2320,6 +2504,7 @@ private struct AppointmentView: View {
             AppointmentCategoryCount(category: category, count: entries.filter { $0.kind.category == category }.count)
         }.filter { $0.count > 0 }
 
+        ScrollViewReader { scrollProxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 DemoBanner()
@@ -2330,12 +2515,7 @@ private struct AppointmentView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text("A simple summary of selected records to discuss with your care team.")
                     .font(.body)
-                Button(action: onOpenHistory) {
-                    Label("Open History", systemImage: "list.bullet.rectangle")
-                }
-                .buttonStyle(ActionStyle())
-                .accessibilityIdentifier("visits.openHistory")
-                .accessibilityHint("Opens your saved observations, corrections, inclusion choices, and caregiver attribution.")
+                openHistoryButton
                 Picker("Reporting period", selection: $reportPeriod) {
                     ForEach(VisitPeriod.allCases) { period in
                         Text(period.title).tag(period)
@@ -2402,7 +2582,9 @@ private struct AppointmentView: View {
                     }
                 }
                 Button {
-                    reportPreviewExpanded = true
+                    withAnimation(ParkinKindMotion.animation(.cardExpansion, reduceMotion: reduceMotion)) {
+                        reportPreviewExpanded = true
+                    }
                 } label: {
                     Label("Review report", systemImage: "doc.text")
                 }
@@ -2433,6 +2615,7 @@ private struct AppointmentView: View {
                         }
                         .chartXAxis { AxisMarks(position: .bottom) }
                         .frame(height: max(120, CGFloat(categoryCounts.count) * 36))
+                        .animation(ParkinKindMotion.animation(.chartUpdate, reduceMotion: reduceMotion), value: categoryCounts.map(\.count))
                         .accessibilityLabel("Bar chart of the selected appointment entries by category")
                         Text(categoryCounts.map {
                             "\(NativeStrings.categoryTitle($0.category, languageCode: languageCode)): \($0.count)"
@@ -2464,7 +2647,14 @@ private struct AppointmentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
 
-                    DisclosureGroup("Preview printable report", isExpanded: $reportPreviewExpanded) {
+                    DisclosureGroup("Preview printable report", isExpanded: Binding(
+                        get: { reportPreviewExpanded },
+                        set: { expanded in
+                            withAnimation(ParkinKindMotion.animation(.cardExpansion, reduceMotion: reduceMotion)) {
+                                reportPreviewExpanded = expanded
+                            }
+                        }
+                    )) {
                         Text(verbatim: reportText)
                             .font(.body)
                             .textSelection(.enabled)
@@ -2476,6 +2666,8 @@ private struct AppointmentView: View {
                     .padding(16)
                     .background(Palette.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .animation(ParkinKindMotion.animation(.cardExpansion, reduceMotion: reduceMotion), value: reportPreviewExpanded)
+                    .id("appointment.reportPreview")
                 }
                 ForEach(entries) { item in
                     VStack(alignment: .leading, spacing: 8) {
@@ -2563,6 +2755,32 @@ private struct AppointmentView: View {
         .background(Palette.page)
         .navigationTitle(NativeStrings.text("Visits", languageCode: languageCode))
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: reportPreviewExpanded) { _, expanded in
+            guard expanded else { return }
+            Task { @MainActor in
+                await Task.yield()
+                withAnimation(ParkinKindMotion.animation(.cardExpansion, reduceMotion: reduceMotion)) {
+                    scrollProxy.scrollTo("appointment.reportPreview", anchor: .top)
+                }
+            }
+        }
+        }
+    }
+
+    @ViewBuilder
+    private var openHistoryButton: some View {
+        let button = Button(action: onOpenHistory) {
+            Label("Open History", systemImage: "list.bullet.rectangle")
+        }
+        .buttonStyle(ActionStyle())
+        .accessibilityIdentifier("visits.openHistory")
+        .accessibilityHint("Opens your saved observations, corrections, inclusion choices, and caregiver attribution.")
+
+        if #available(iOS 18.0, *), !reduceMotion {
+            button.matchedTransitionSource(id: "parkinkind.visits.history", in: historyTransition)
+        } else {
+            button
+        }
     }
 
     private func factualReportText(_ entries: [Observation], languageCode: String) -> String {
@@ -2649,6 +2867,7 @@ private struct EncryptedBackupDocument: FileDocument {
 }
 
 private struct SettingsView: View {
+    let onPreviewWelcome: () -> Void
     @EnvironmentObject private var model: DiaryModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("pdbridge.comfortMode") private var comfortMode = false
@@ -2691,8 +2910,12 @@ private struct SettingsView: View {
                     .tint(Palette.teal)
                     .accessibilityValue(comfortMode ? "On" : "Off")
                     .accessibilityHint("Uses larger action labels and a single-column layout for grouped controls.")
-                Text("Comfort Mode uses larger action labels and taller buttons. Text also follows the iPhone’s Dynamic Type setting. The interface has no decorative motion.")
+                Text("Comfort Mode uses larger action labels and taller buttons. Text also follows the iPhone’s Dynamic Type setting. Motion follows the iPhone’s Reduce Motion setting.")
                     .font(.callout)
+                Button("Preview welcome experience", action: onPreviewWelcome)
+                    .buttonStyle(ActionStyle(prominent: false))
+                    .accessibilityHint("Shows the welcome screen without changing saved observations or onboarding status.")
+                    .accessibilityIdentifier("settings.previewWelcome")
                 Text("Local daily journal reminder")
                     .font(.title2.bold())
                 DatePicker("Reminder time", selection: Binding(

@@ -51,6 +51,56 @@ enum PDLayout {
     static let primaryTarget: CGFloat = 64
 }
 
+/// Calm, predictable animation defaults for the ParkinKind native interface.
+/// Each token is intentionally short and highly damped. Callers must pass the
+/// system Reduce Motion setting; the returned `nil` removes app-authored motion.
+enum ParkinKindMotion {
+    enum Token {
+        case buttonPress
+        case selection
+        case cardExpansion
+        case screenTransition
+        case modalPresentation
+        case bottomSheet
+        case chartUpdate
+        case audioMeter
+        case successConfirmation
+        case loadingTransition
+        case welcome
+        case logo
+    }
+
+    static func animation(_ token: Token, reduceMotion: Bool) -> Animation? {
+        guard !reduceMotion else { return nil }
+        switch token {
+        case .buttonPress:
+            return .spring(response: 0.20, dampingFraction: 0.94, blendDuration: 0.02)
+        case .selection:
+            return .spring(response: 0.30, dampingFraction: 0.92, blendDuration: 0.02)
+        case .cardExpansion:
+            return .spring(response: 0.34, dampingFraction: 0.94, blendDuration: 0.02)
+        case .screenTransition:
+            return .spring(response: 0.28, dampingFraction: 0.96, blendDuration: 0.02)
+        case .modalPresentation:
+            return .spring(response: 0.36, dampingFraction: 0.94, blendDuration: 0.02)
+        case .bottomSheet:
+            return .spring(response: 0.40, dampingFraction: 0.96, blendDuration: 0.02)
+        case .chartUpdate:
+            return .spring(response: 0.40, dampingFraction: 0.96, blendDuration: 0.02)
+        case .audioMeter:
+            return .easeOut(duration: 0.14)
+        case .successConfirmation:
+            return .easeOut(duration: 0.18)
+        case .loadingTransition:
+            return .easeInOut(duration: 0.20)
+        case .welcome:
+            return .spring(response: 0.46, dampingFraction: 0.96, blendDuration: 0.03)
+        case .logo:
+            return .spring(response: 0.56, dampingFraction: 0.97, blendDuration: 0.03)
+        }
+    }
+}
+
 /// Original scalable double-arch mark. The geometry is shared with the
 /// checked-in SVG and generated raster app icons.
 struct PDBridgeArch: Shape {

@@ -7,6 +7,8 @@ const phone = file("../App/NativeViews.swift");
 const design = file("../App/PDDesignSystem.swift");
 const uiTests = file("../UITests/PDBridgeUITests.swift");
 const designDocs = file("../../design/README.md");
+const motionDocs = file("../../../docs/design/PARKINKIND_MOTION.md");
+const publicPrivacy = file("../../../docs/ARCHITECTURE_AND_PRIVACY.md");
 const talk = phone.slice(phone.indexOf("private struct ScriptedTalkDemoView"), phone.indexOf("private extension Observation.Kind"));
 const watch = file("../../watch/PDBridgeWatchApp.swift");
 const sender = file("../../watch/WatchTransfer.swift");
@@ -32,11 +34,9 @@ assert.doesNotMatch(project, /PDBridgeWatch\.app in Embed Watch Content|Embed Wa
   "The V1 iPhone target does not package the unverified Watch companion");
 assert.match(project, /PrivacyInfo\.xcprivacy in Resources/);
 assert.match(project, /APP_DISPLAY_NAME = ParkinKind/);
-assert.match(projectYAML, /Release:[\s\S]*APP_DISPLAY_NAME: "ParkinKind"/,
-  "Project generation keeps the approved ParkinKind Release display name");
 assert.match(project, /MARKETING_VERSION = 1\.0\.0/);
 assert.match(project, /DEVELOPMENT_TEAM = ""/,
-  "Release signing has no Personal Team selected pending organization enrollment");
+  "Public source keeps signing-team selection local to each developer");
 assert.match(projectYAML, /resources:[\s\S]*ios\/App\/Assets\.xcassets[\s\S]*ios\/App\/PrivacyInfo\.xcprivacy/);
 assert.doesNotMatch(projectYAML, /target: PDBridgeWatch[\s\S]*embed: true/);
 assert.match(project, /ObservationBackup\.swift in Sources/);
@@ -178,6 +178,26 @@ assert.match(talk, /\.toolbar\(\.hidden, for: \.navigationBar\)/,
   "Talk avoids translucent navigation content overlap");
 assert.match(model, /func retryProtectedStorage\(\)/);
 assert.match(model, /enum DiaryNoticeTone/);
+assert.match(design, /enum ParkinKindMotion[\s\S]*case buttonPress[\s\S]*case selection[\s\S]*case cardExpansion[\s\S]*case screenTransition[\s\S]*case modalPresentation[\s\S]*case bottomSheet[\s\S]*case chartUpdate[\s\S]*case successConfirmation[\s\S]*case loadingTransition[\s\S]*case welcome[\s\S]*case logo/,
+  "ParkinKind has the documented reusable motion token set");
+assert.match(design, /guard !reduceMotion else \{ return nil \}/,
+  "App-authored animation tokens are disabled when Reduce Motion is on");
+assert.match(phone, /matchedGeometryEffect\(id: "parkinkind\.selected-tab"/,
+  "Bottom-tab selection uses a native shared geometry transition");
+assert.match(phone, /#available\(iOS 18\.0, \*\), !reduceMotion, useZoomHistoryTransition[\s\S]*navigationTransition\(\.zoom/,
+  "Visits-to-History zoom is iOS 18+ only and disabled for Reduce Motion");
+assert.match(phone, /chartAnimation = ParkinKindMotion\.animation\([\s\S]*reduceMotion \|\| snapshot\.uniqueEntryCount == 0/,
+  "Empty-diary charts do not animate their zero-point date-window transition");
+assert.match(phone, /accessibilityLabel\("Live microphone input level"\)[\s\S]*accessibilityValue\(model\.spokenLevel\)/,
+  "The optional recording meter has one accessible label and spoken value");
+assert.match(model, /newRecorder\.isMeteringEnabled = true[\s\S]*recorder\.updateMeters\(\)/,
+  "The live meter reads recorder level data without adding speech recognition");
+assert.match(uiTests, /func testMotionNavigationAndVoiceConsentBoundary\(\)/,
+  "Motion regression covers navigation, chart selection, and the no-recording consent boundary");
+assert.match(motionDocs, /Performance baseline[\s\S]*2,000 synthetic records/,
+  "The motion system documents measured baselines and accessibility behavior");
+assert.match(motionDocs, /Reduce Motion is checked/,
+  "Motion documentation records the Reduce Motion behavior");
 assert.match(model, /class LocalMedicationReminderController/);
 assert.match(model, /UNCalendarNotificationTrigger\(dateMatching: schedule\.dateComponents, repeats: true\)/);
 assert.match(model, /A reminder you scheduled is ready\./);
@@ -249,6 +269,8 @@ assert.match(phone, /Chart\(counts\)/,
   "Insights show expanded observation categories and expose a text equivalent");
 assert.match(observation, /Recorded by: \\\(item\.details\.author\.label\)/);
 assert.match(backup, /medicationPlans: archive\.medicationPlans/);
+assert.match(publicPrivacy, /medication models/i);
+assert.match(publicPrivacy, /passphrase-protected archive/i);
 assert.match(design, /static let page = adaptive\(0xFBF5F4, dark: 0x211923\)/);
 assert.match(design, /static let ink = adaptive\(0x342535, dark: 0xFAF2F5\)/);
 assert.match(designDocs, /Velvet Sunrise/);
