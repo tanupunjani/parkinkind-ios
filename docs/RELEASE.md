@@ -1,16 +1,26 @@
-# Release provenance and status
+# Release provenance and beta status
 
-ParkinKind V1.0.0 build 1 is the first TestFlight beta baseline. It was distribution-signed, uploaded, processed, and installed internally through App Store Connect. External Beta App Review was submitted and the last reported status was Waiting for Review. This source repository does not include a signed IPA or an external invitation link. Public App Store release has not occurred.
+**Last verified in project records: 4 December 2026.** This note records the latest confirmed build distinction; it is not a live App Store Connect status check.
 
-The signed build was prepared from the internal `codex/parkinkind-motion` checkpoint `92f7a11`. The public GitHub repository has a separate, intentionally sanitized history. Its initial ParkinKind snapshot was merged at `d663bca`; this subsequent source-sync branch carries the remaining motion, medication guidance and report-preview changes from `92f7a11`, omitting local signing team settings, credentials, build outputs and private administrative material. The public commit is therefore source-equivalent for the included iPhone files, not byte-identical to the signed archive.
+## TestFlight build
 
-The production bundle identifier remains `org.pdbridge.private` for storage and signing continuity. The Xcode project and scheme retain their historical `PDBridge` names. These are technical identifiers, not consumer branding. The Watch companion is excluded from the V1 iPhone Release and is not a tested distribution feature.
+ParkinKind 1.0.0 build 1 is the first uploaded and processed TestFlight baseline. Internal installation was reported successful. The latest recorded external Beta App Review status was **Waiting for Review on 3 December 2026**. No external invitation link is published in this repository. Check the current App Store Connect status and Apple eligibility decision before enabling external invitations.
 
-## Current gates
+## Local release candidate
 
-- External TestFlight access depends on Apple's Beta App Review and the outstanding individual-account eligibility inquiry. Do not imply approval or provide a shareable link until verified in App Store Connect.
-- Public App Store submission requires its own approval and review. This beta source tag is a prerelease, not a public launch.
-- The ParkinKind product-site preview is separate from the existing production privacy and support URLs. Do not redirect those links until replacements are live and checked.
-- Spoken VoiceOver behavior and fluent translations merit additional human review; the SwiftUI invalid-frame warning remains unlocalized.
+Build 2 is a separate local release candidate prepared for QA. It has **not** been uploaded to App Store Connect, is not part of TestFlight, and is not available to testers. Its signed artifact and private QA evidence remain outside this public repository.
+
+## Public source snapshot
+
+This repository is a sanitized source snapshot associated with the build 1 source checkpoint `92f7a11`; it has separate public Git history and is not byte-identical to a signed archive. It does not contain signing keys, provisioning profiles, release binaries, private corporate records, or personal test records. Do not treat this source snapshot as build 2.
+
+The production bundle identifier remains `org.pdbridge.private` for storage and signing continuity. Historical Xcode project and scheme names are technical identifiers. The Watch companion is not included as a tested V1 distribution feature.
+
+## Release boundaries
+
+- External TestFlight access is subject to Apple's current Beta App Review and account-eligibility requirements. A beta invitation is not a public App Store release.
+- No public App Store release has occurred.
+- The current production privacy and support pages remain at their existing URLs until replacement pages are configured and verified.
+- ParkinKind is a personal observation journal and appointment-preparation tool. It does not diagnose, recommend treatment or medication doses, detect falls automatically, continuously monitor, or provide emergency response.
 
 No open-source license is granted by publication of the source.
