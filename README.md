@@ -126,8 +126,9 @@ ParkinKind V1 does not provide diagnosis, treatment or dose advice, automatic fa
 
 ## Project and case study
 
-- [ParkinKind website preview](https://tanupunjani.github.io/pd-bridge-case-study/preview/parkinkind-2026-12-03/)
-- [Published privacy policy](https://tanupunjani.github.io/pd-bridge-case-study/privacy.html)
-- [Published support page](https://tanupunjani.github.io/pd-bridge-case-study/support.html)
+- [Official ParkinKind website](https://parkinkind.com/)
+- [Privacy policy](https://parkinkind.com/privacy.html)
+- [Support](https://parkinkind.com/support.html)
+- Existing [privacy](https://tanupunjani.github.io/pd-bridge-case-study/privacy.html) and [support](https://tanupunjani.github.io/pd-bridge-case-study/support.html) URLs remain available for the current beta build.
 
 No open-source license is granted. Public visibility does not grant permission to reuse or commercially distribute this code or assets.
