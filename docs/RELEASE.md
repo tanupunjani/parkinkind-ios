@@ -1,10 +1,10 @@
 # Release provenance and beta status
 
-**Last verified in project records: 4 December 2026.** This note records the latest confirmed build distinction; it is not a live App Store Connect status check.
+**Last updated from project records: 7 December 2026.** This note records the confirmed build distinction; it is not a live App Store Connect status check.
 
 ## TestFlight build
 
-ParkinKind 1.0.0 build 1 is the first uploaded and processed TestFlight baseline. Internal installation was reported successful. The latest recorded external Beta App Review status was **Waiting for Review on 3 December 2026**. No external invitation link is published in this repository. Check the current App Store Connect status and Apple eligibility decision before enabling external invitations.
+ParkinKind 1.0.0 build 1 is the uploaded TestFlight baseline. Internal installation was reported successful, and external Beta App Review later approved limited external testing. No invitation link is published in this repository. The approved beta is not a public App Store release; Apple individual-account eligibility and privacy questions remain open.
 
 ## Local release candidate
 
@@ -18,9 +18,9 @@ The production bundle identifier remains `org.pdbridge.private` for storage and 
 
 ## Release boundaries
 
-- External TestFlight access is subject to Apple's current Beta App Review and account-eligibility requirements. A beta invitation is not a public App Store release.
+- External Beta App Review approved build 1 for limited testing. A beta invitation is not a public App Store release or a determination on outstanding account and privacy questions.
 - No public App Store release has occurred.
-- The current production privacy and support pages remain at their existing URLs until replacement pages are configured and verified.
+- The current product website, privacy policy and support page are at `https://parkinkind.com/`, `/privacy` and `/support`. Existing GitHub Pages privacy and support URLs remain operational for continuity.
 - ParkinKind is a personal observation journal and appointment-preparation tool. It does not diagnose, recommend treatment or medication doses, detect falls automatically, continuously monitor, or provide emergency response.
 
 No open-source license is granted by publication of the source.
