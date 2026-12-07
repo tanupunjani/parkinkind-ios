@@ -10,7 +10,7 @@ The product addresses a simple problem: details that matter to a person can be d
 
 ![ParkinKind Home screen captured in the iOS Simulator. The displayed entries are synthetic examples.](screenshots/parkinkind-v1/store-6.9/02-home.jpg)
 
-**Current status:** ParkinKind 1.0.0 build 1 was uploaded and processed in App Store Connect, with an internal TestFlight installation reported successful. External Beta App Review showed **Waiting for Review** on 3 December 2026; an external invitation link and public App Store availability have not been verified. This repository is a sanitized source snapshot corresponding to internal release checkpoint `92f7a11`, with separate public Git history. [Release provenance](docs/RELEASE.md) explains the relationship. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
+**Current status:** ParkinKind 1.0.0 build 1 passed external Beta App Review and is available through a limited TestFlight beta. It has not been released on the App Store. This repository is a sanitized source snapshot corresponding to internal release checkpoint `92f7a11`, with separate public Git history. A separate build 2 candidate remains local and has not been uploaded. [Release provenance](docs/RELEASE.md) explains the relationship. No clinical validation, regulatory clearance, or emergency-monitoring capability is claimed.
 
 ## Product
 
@@ -122,9 +122,9 @@ The screenshot test also recorded a SwiftUI runtime warning: “Invalid frame di
 
 Historical QA notes record a 19/19 simulator UI run and an 18/19 physical iPhone 14 run followed by a targeted pass of the remaining scroll check. The founder also reported passing multilingual entry/paste/persistence, PDF save/reopen, spoken VoiceOver navigation, notification-state explanation, and safe Help cancellation checks on iPhone 14; these are founder-reported observations, not independently witnessed in this checkpoint. All UI-test diaries were isolated and synthetic. Physical development installation evidence is not equivalent to a distribution archive. Locked-state behavior of an ordinary user vault, fluent translation quality, and final release-build checks remain unverified.
 
-ParkinKind V1 does not provide diagnosis, treatment or dose advice, automatic fall detection, continuous monitoring, emergency escalation, active HealthKit integration, speech transcription, external AI, or a medical-device connection. No real-time Watch transfer is claimed. Public App Store submission has not occurred; external TestFlight review and the individual-account eligibility inquiry remain open.
+ParkinKind V1 does not provide diagnosis, treatment or dose advice, automatic fall detection, continuous monitoring, emergency escalation, active HealthKit integration, speech transcription, external AI, or a medical-device connection. No real-time Watch transfer is claimed. Public App Store submission has not occurred; the individual-account eligibility and privacy questions remain open.
 
-## Project and case study
+## Product and engineering documentation
 
 - [Official ParkinKind website](https://parkinkind.com/)
 - [Privacy policy](https://parkinkind.com/privacy.html)
