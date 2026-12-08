@@ -72,7 +72,13 @@ flowchart TD
 
 The native interface uses SF system typography, Dynamic Type, larger Comfort Mode layouts, accessible labels and values, large primary touch targets, light and dark appearances, and right-to-left layout support. The [motion system](docs/design/PARKINKIND_MOTION.md) uses short, damped transitions and respects Reduce Motion. Fluent translation quality still requires human review.
 
-The app accepts Unicode text. Gujarati, Hindi, Urdu, and Kutchi are available as voice-note language tags; this does not imply speech recognition or transcription. Gujarati, Hindi, and Urdu interface strings remain draft translations and have not been fluent-reviewed.
+Written observations accept Unicode text, so a person can enter Gujarati, Hindi, Urdu, or other scripts with the iPhone keyboard they choose. Earlier founder-reported iPhone QA covered entering, saving, reopening, searching, and editing fictional multilingual notes; it was not an independent language-quality review.
+
+The interface-language picker contains English plus draft Gujarati, Hindi, and Urdu strings that have not been reviewed by fluent speakers. Treat this as partial, unfinished localization, not a fully translated interface. Urdu layout direction is supported in the app’s language setting, but this does not establish a fluent or complete Urdu experience.
+
+Optional voice-note language tags are metadata for the original audio only (English, Gujarati, Hindi, Urdu, Kutchi, or unspecified). The current beta does not perform speech recognition, transcription, translation, automatic language conversion, or multilingual on-device AI. Future language technology is research only and is not part of this build.
+
+The website’s language example and browser demo use fixed illustrative text. They do not accept or save visitor journal text, record audio, translate examples, or send content to an AI service.
 
 ## Engineering decisions
 
